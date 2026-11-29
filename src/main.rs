@@ -3,7 +3,7 @@ use std::{
     path::Path,
     process::ExitCode,
     sync::mpsc::{RecvTimeoutError, TryRecvError},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use clap::Parser;
@@ -11,7 +11,7 @@ use glog::{
     clipboard::osc52,
     draw::{max_offset, render},
     history::History,
-    nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit, list_height, receive_show},
+    nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit, list_height, receive_show, tick},
     read::{Identity, Loaded, Reader, Shown, identity, start, start_show},
 };
 use ratatui::{
@@ -21,6 +21,7 @@ use ratatui::{
 
 const SLOW_START: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(50);
+const SLIDE_FRAME: Duration = Duration::from_millis(16);
 
 fn clock_seconds() -> i64 {
     SystemTime::now()
@@ -71,8 +72,16 @@ fn stop_show(show: &mut Option<Reader<Shown>>) {
     }
 }
 
-fn key_pressed(loading: &Loading, reading_show: bool) -> io::Result<Option<event::KeyEvent>> {
-    if draws_without_key(loading, reading_show) && !event::poll(POLL)? {
+fn poll_wait(sliding: bool) -> Duration {
+    if sliding {
+        return SLIDE_FRAME;
+    }
+
+    POLL
+}
+
+fn key_pressed(loading: &Loading, reading_show: bool, sliding: bool) -> io::Result<Option<event::KeyEvent>> {
+    if draws_without_key(loading, reading_show, sliding) && !event::poll(poll_wait(sliding))? {
         return Ok(None);
     }
 
@@ -107,8 +116,11 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
     let mut session = Session::default();
     let mut loading = Loading::Reading;
     let mut show = None;
+    let mut last_frame = Instant::now();
 
     loop {
+        session = tick(session, last_frame.elapsed());
+        last_frame = Instant::now();
         loading = drain(reader, history, loading);
         session = drain_show(&mut show, session);
         session = complete_search(std::mem::take(&mut session), history);
@@ -121,7 +133,8 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         );
         terminal.draw(|frame| render(frame, history, &session, &loading, identity, now))?;
 
-        if let Some(key) = key_pressed(&loading, show.is_some())? {
+        if let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? {
+            session = tick(session, last_frame.elapsed());
             match advance(
                 std::mem::take(&mut session),
                 key,
@@ -131,6 +144,7 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
             ) {
                 Step::Continue(next, effects) => {
                     session = run_effects(terminal, effects, &mut show, next)?;
+                    last_frame = Instant::now();
                 }
                 Step::Quit => {
                     stop_show(&mut show);

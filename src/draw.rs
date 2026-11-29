@@ -18,6 +18,7 @@ use crate::{
     parse::{Ref, RefKind},
     read::Identity,
     search::{Search, find, find_in_hash},
+    slide,
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
@@ -413,8 +414,13 @@ fn diff_style(kind: Kind) -> Style {
     }
 }
 
-fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, history: &History, now: i64) {
-    let [_, area] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
+fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, history: &History, now: i64) {
+    let [_, full] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
+    let area = Rect {
+        x: full.x + hidden,
+        width: full.width - hidden,
+        ..full
+    };
     let mut lines = header_lines(history, panel.row, now);
     lines.push(Line::default());
     lines.extend(panel.lines.iter().map(|line| Line::styled(line.text.clone(), diff_style(line.kind))));
@@ -479,8 +485,13 @@ pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: 
 
     frame.render_widget(List::new(items), list_area);
 
-    if let Some(panel) = &session.panel {
-        render_panel(frame, list_area, panel, history, now);
+    let leaving = session.slide.as_ref().and_then(|slide| slide.leaving.as_deref());
+    if let Some(panel) = session.panel.as_deref().or(leaving) {
+        let hidden = session
+            .slide
+            .as_ref()
+            .map_or(0, |slide| slide::hidden(slide, panel_width(list_area.width)));
+        render_panel(frame, list_area, panel, hidden, history, now);
     }
 }
 

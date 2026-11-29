@@ -8,4 +8,5 @@ pub mod panel;
 pub mod parse;
 pub mod read;
 pub mod search;
+pub mod slide;
 mod theme;
