@@ -23,22 +23,28 @@ The repository name is the folder of the main repository, also from a subfolder 
 
 The search looks at the subject, the author, the hash and the ref names of each commit.
 
-| Key      | Action                               |
-| -------- | ------------------------------------ |
-| `j`      | Move the selection down              |
-| `k`      | Move the selection up                |
-| `h`      | Scroll the graph left                |
-| `l`      | Scroll the graph right               |
-| `g`      | Select the first commit              |
-| `G`      | Select the last loaded commit        |
-| `Ctrl+d` | Move down half a page                |
-| `Ctrl+u` | Move up half a page                  |
-| `/`      | Search for a commit                  |
-| `n`      | Select the next match                |
-| `N`      | Select the previous match            |
-| `Esc`    | Close the input, or clear the search |
-| `q`      | Quit                                 |
-| `Ctrl+C` | Quit                                 |
+`Enter` opens the detail panel on the selected commit. With the panel open, `j`, `k`, `h`, `l`, `g`, `G`, `Ctrl+d` and `Ctrl+u` scroll its diff instead, and `J` and `K` move the selection.
+
+| Key      | Action                                                          |
+| -------- | --------------------------------------------------------------- |
+| `j`      | Move the selection down, or scroll the diff down with the panel open |
+| `k`      | Move the selection up, or scroll the diff up with the panel open |
+| `h`      | Scroll the graph left, or the diff left with the panel open     |
+| `l`      | Scroll the graph right, or the diff right with the panel open   |
+| `g`      | Select the first commit, or scroll to the top of the diff       |
+| `G`      | Select the last loaded commit, or scroll to the bottom of the diff |
+| `Ctrl+d` | Move down half a page, or scroll the diff down half a page      |
+| `Ctrl+u` | Move up half a page, or scroll the diff up half a page          |
+| `/`      | Search for a commit                                             |
+| `n`      | Select the next match                                           |
+| `N`      | Select the previous match                                       |
+| `Enter`  | Open the detail panel on the selected commit, or close it       |
+| `J`      | Move the selection down with the panel open                     |
+| `K`      | Move the selection up with the panel open                       |
+| `y`      | Copy the hash of the selected commit                            |
+| `Esc`    | Close the input or the panel, or clear the search               |
+| `q`      | Quit                                                            |
+| `Ctrl+C` | Quit                                                            |
 
 `glog --help` prints the same keys, and `glog --version` the installed version.
 
