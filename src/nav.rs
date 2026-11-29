@@ -254,7 +254,45 @@ pub fn tick(session: Session, time: Duration) -> Session {
     }
 }
 
-pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
+fn list_key(character: char, panel_open: bool, control: bool) -> char {
+    if !panel_open || control {
+        return character;
+    }
+
+    match character {
+        'J' => 'j',
+        'K' => 'k',
+        _ => character,
+    }
+}
+
+fn follow_panel(session: Session, history: &History, mut effects: Vec<Effect>) -> Step {
+    let selected = session.view.selected;
+
+    if session.panel.as_ref().is_none_or(|panel| panel.row == selected) {
+        return Step::Continue(session, effects);
+    }
+
+    effects.push(Effect::StopShow);
+    effects.push(Effect::Show(history.full_hash(selected)));
+
+    Step::Continue(
+        Session {
+            panel: Some(Box::new(Panel::new(selected))),
+            ..session
+        },
+        effects,
+    )
+}
+
+pub fn advance(session: Session, key: KeyEvent, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
+    match step(session, key, history, terminal_width, terminal_height) {
+        Step::Continue(session, effects) => follow_panel(session, history, effects),
+        Step::Quit => Step::Quit,
+    }
+}
+
+fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
     session.notice = None;
 
     if let Some(input) = session.input.take() {
@@ -359,7 +397,15 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     }
 
     let after = match_jump(&session, character, key.modifiers).map_or_else(
-        || press(session.view, character, key.modifiers, history.len(), page(terminal_height)),
+        || {
+            press(
+                session.view,
+                list_key(character, session.panel.is_some(), control),
+                key.modifiers,
+                history.len(),
+                page(terminal_height),
+            )
+        },
         |selected| View { selected, ..session.view },
     );
 

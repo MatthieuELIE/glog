@@ -2973,3 +2973,126 @@ fn l_does_not_scroll_a_diff_narrower_than_the_panel() {
 
     assert_eq!(text_from(&buffer, 5, 40), alphabet(50));
 }
+
+fn shown_hash(name: &str) -> String {
+    format!("{}{}", name.repeat(8), "0".repeat(32))
+}
+
+#[test]
+fn capital_j_and_k_with_the_panel_open_stop_the_reader_and_start_the_one_of_the_new_commit() {
+    assert_eq!(
+        effects_after(&twins_log(), &[opened(""), typed("J")].concat()),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow, Effect::Show(full_hash('2'))]
+    );
+    assert_eq!(
+        effects_after(&twins_log(), &[opened("j"), typed("K")].concat()),
+        vec![Effect::Show(full_hash('2')), Effect::StopShow, Effect::Show(full_hash('1'))]
+    );
+}
+
+#[test]
+fn a_held_capital_j_stops_and_starts_a_reader_for_each_press() {
+    assert_eq!(
+        effects_after(&five_commits(), &[opened(""), typed("JJ")].concat()),
+        vec![
+            Effect::Show(shown_hash("e")),
+            Effect::StopShow,
+            Effect::Show(shown_hash("d")),
+            Effect::StopShow,
+            Effect::Show(shown_hash("c")),
+        ]
+    );
+}
+
+#[test]
+fn capital_j_and_k_with_the_panel_closed_do_nothing() {
+    let buffer = draw_inputs(&five_commits(), 100, 5, &typed("jJKK"));
+
+    assert_eq!(buffer, draw_after(&five_commits(), 100, 5, "j"));
+    assert_eq!(effects_after(&twins_log(), &typed("JK")), Vec::new());
+}
+
+#[test]
+fn capital_j_is_a_character_of_the_query_during_the_input() {
+    let inputs = [opened(""), typed("/J")].concat();
+
+    assert_eq!(effects_after(&twins_log(), &inputs), vec![Effect::Show(full_hash('1'))]);
+    assert!(last_row(&draw_inputs(&twins_log(), 100, 5, &inputs)).starts_with("/J "));
+}
+
+#[test]
+fn capital_j_at_the_last_commit_and_capital_k_at_the_first_keep_the_reader() {
+    assert_eq!(
+        effects_after(&twins_log(), &[opened("j"), typed("J")].concat()),
+        vec![Effect::Show(full_hash('2'))]
+    );
+    assert_eq!(
+        effects_after(&twins_log(), &[opened(""), typed("K")].concat()),
+        vec![Effect::Show(full_hash('1'))]
+    );
+}
+
+#[test]
+fn capital_j_shows_the_new_header_at_once_without_the_old_diff_and_scrolled_back_to_the_top_left() {
+    let numbered_lines = numbered(30);
+    let mut lines: Vec<&str> = numbered_lines.iter().map(String::as_str).collect();
+    let wide = alphabet(120);
+    lines.push(&wide);
+    let inputs = [opened("j"), vec![show(&lines)], typed("jjjlll"), typed("K")].concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('1'));
+    assert_eq!(text_from(&buffer, 3, 40), "first subject");
+    assert!((5..14).all(|y| text_from(&buffer, y, 40).is_empty()));
+
+    let refilled = draw_inputs(&header_log(), 100, 14, &[inputs, vec![show(&["new 1", "new 2"])]].concat());
+
+    assert_eq!(text_from(&refilled, 5, 40), "new 1");
+    assert_eq!(text_from(&refilled, 6, 40), "new 2");
+}
+
+#[test]
+fn capital_j_with_the_panel_open_moves_the_selection_and_the_list_window_as_j_does_closed() {
+    let panel = draw_inputs(&five_commits(), 100, 3, &[opened(""), typed("JJJ")].concat());
+    let closed = draw_after(&five_commits(), 100, 3, "jjj");
+
+    assert_eq!(highlighted_rows(&panel), highlighted_rows(&closed));
+    assert_eq!(row_text(&panel, 0)[..40], row_text(&closed, 0)[..40]);
+}
+
+#[test]
+fn n_with_the_panel_open_keeps_its_role_and_the_panel_follows_the_match() {
+    let inputs = [bob_search(), opened(""), typed("n")].concat();
+
+    assert_eq!(
+        effects_after(&bob_on_rows_one_and_three(), &inputs),
+        vec![Effect::Show(shown_hash("d")), Effect::StopShow, Effect::Show(shown_hash("b"))]
+    );
+}
+
+#[test]
+fn capital_n_with_the_panel_open_follows_the_previous_match() {
+    let inputs = [bob_search(), opened(""), typed("nN")].concat();
+
+    assert_eq!(
+        effects_after(&bob_on_rows_one_and_three(), &inputs),
+        vec![
+            Effect::Show(shown_hash("d")),
+            Effect::StopShow,
+            Effect::Show(shown_hash("b")),
+            Effect::StopShow,
+            Effect::Show(shown_hash("d")),
+        ]
+    );
+}
+
+#[test]
+fn submitting_a_search_with_the_panel_open_moves_the_panel_to_the_first_match() {
+    let inputs = [opened(""), searching("Bob")].concat();
+
+    assert_eq!(
+        effects_after(&bob_on_rows_one_and_three(), &inputs),
+        vec![Effect::Show(shown_hash("e")), Effect::StopShow, Effect::Show(shown_hash("d"))]
+    );
+}
