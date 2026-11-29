@@ -1,6 +1,7 @@
 import unittest
 
 import panel
+import run
 
 
 class PanelScript(unittest.TestCase):
@@ -10,6 +11,18 @@ class PanelScript(unittest.TestCase):
         self.assertEqual(names[0], "Enter")
         self.assertEqual(names[-1], "Enter")
         self.assertEqual(names[1:-1], ["j"] * panel.MOVES + ["J"] * panel.MOVES + ["K"] * panel.MOVES)
+
+
+class PanelBudget(unittest.TestCase):
+    def test_every_key_including_enter_has_a_16_ms_budget_and_the_failure_names_the_key(self):
+        self.assertEqual(run.panel_over_budget([("Enter", 15.0), ("J", 15.9)]), [])
+
+        failures = run.panel_over_budget([("Enter", 20.0), ("J", 30.0), ("K", None)])
+
+        self.assertEqual(len(failures), 3)
+        self.assertIn("panel key Enter took 20.0 ms, over 16 ms", failures[0])
+        self.assertIn("panel key J", failures[1])
+        self.assertIn("panel key K got no frame", failures[2])
 
 
 if __name__ == "__main__":

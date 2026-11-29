@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import panel
 import repos
 import search
 import session
@@ -32,6 +33,7 @@ class Measure:
     timed_out: bool
     memory_mb: float
     searches: list[tuple[str, float | None]]
+    panel: list[tuple[str, float | None]]
 
 
 def percentile_95(values):
@@ -54,7 +56,7 @@ def report(measure):
         f"loading done  {measure.loaded_ms:.1f} ms",
         latency_line(measure),
         f"memory        {measure.memory_mb:.0f} MB",
-    ] + search_lines(measure.searches)
+    ] + search_lines(measure.searches) + panel_lines(measure.panel)
 
 
 def search_lines(timings):
@@ -83,6 +85,30 @@ def search_over_budget(timings):
     return failures
 
 
+def panel_lines(timings):
+    if not timings:
+        return []
+
+    timed = [(name, ms) for name, ms in timings if ms is not None]
+    slowest = max((ms for name, ms in timed), default=0)
+    lines = [f"panel keys    slowest {slowest:.1f} ms over {len(timed)} keys"]
+    if timings[-1][1] is None:
+        lines.append(f"panel keys    > {panel.KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
+
+    return lines
+
+
+def panel_over_budget(timings):
+    failures = []
+    for name, ms in timings:
+        if ms is None:
+            failures.append(f"panel key {name} got no frame within {panel.KEY_TIMEOUT * 1000} ms")
+        elif ms >= LATENCY_BUDGET_MS:
+            failures.append(f"panel key {name} took {ms:.1f} ms, over {LATENCY_BUDGET_MS} ms")
+
+    return failures
+
+
 def over_budget(measure):
     failures = []
     if measure.first_frame_ms >= FIRST_FRAME_BUDGET_MS:
@@ -94,7 +120,7 @@ def over_budget(measure):
     if measure.memory_mb >= MEMORY_BUDGET_MB:
         failures.append(f"memory over {MEMORY_BUDGET_MB} MB")
 
-    return failures + search_over_budget(measure.searches)
+    return failures + search_over_budget(measure.searches) + panel_over_budget(measure.panel)
 
 
 def press_keys(master, end):
@@ -134,13 +160,16 @@ def measure(repo, end):
     session.drain(master, 0.3)
     latencies_ms, timed_out = press_keys(master, end)
     searches = []
+    panel_timings = []
     if not end and not timed_out:
         searches = search.play(master)
+        if all(ms is not None for _, ms in searches):
+            panel_timings = panel.play(master)
 
     memory_mb = session.memory(process)
     session.stop(process, master)
 
-    return Measure(first_frame_ms, loaded_ms, latencies_ms, timed_out, memory_mb, searches)
+    return Measure(first_frame_ms, loaded_ms, latencies_ms, timed_out, memory_mb, searches, panel_timings)
 
 
 def arguments():
