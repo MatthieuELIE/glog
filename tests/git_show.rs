@@ -1,0 +1,152 @@
+mod common;
+
+use common::TempDir;
+use glog::read::{Shown, start_show};
+use std::{fs, path::Path, process::Command};
+
+fn head_hash(dir: &Path) -> String {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["rev-parse", "HEAD"])
+        .env_remove("GIT_DIR")
+        .output()
+        .unwrap();
+
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn shown(dir: &Path, hash: &str) -> Vec<Shown> {
+    start_show(dir, hash).unwrap().events.iter().collect()
+}
+
+fn shown_lines(events: &[Shown]) -> Vec<String> {
+    events
+        .iter()
+        .flat_map(|event| match event {
+            Shown::Lines(lines) => lines.clone(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+fn repository_with_file(content: &[u8]) -> TempDir {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    fs::write(dir.path().join("f.txt"), content).unwrap();
+    dir.git(&["add", "f.txt"]);
+    dir.git(&["commit", "-q", "-m", "subject", "-m", "body text"]);
+
+    dir
+}
+
+#[test]
+fn reads_the_body_then_the_files_with_their_counters_then_the_patch_of_a_real_commit() {
+    let dir = repository_with_file(b"one\ntwo\n");
+
+    let events = shown(dir.path(), &head_hash(dir.path()));
+
+    let lines = shown_lines(&events);
+    let position = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap();
+    assert!(position("body text") < position("f.txt | 2 ++"));
+    assert!(position("f.txt | 2 ++") < position("diff --git a/f.txt b/f.txt"));
+    assert!(position("diff --git a/f.txt b/f.txt") < position("+one"));
+    assert!(matches!(events.last(), Some(Shown::Done)));
+    assert!(!lines.iter().any(|line| line.contains("subject")));
+}
+
+#[test]
+fn replaces_a_byte_that_is_not_utf8() {
+    let dir = repository_with_file(b"caf\xe9\n");
+
+    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+
+    assert!(lines.contains(&"+caf\u{fffd}".to_string()));
+}
+
+#[test]
+fn reads_the_combined_diff_of_a_merge_commit() {
+    let dir = repository_with_file(b"one\ntwo\nthree\n");
+    dir.git(&["switch", "-q", "-c", "side"]);
+    fs::write(dir.path().join("f.txt"), b"ONE\ntwo\nthree\n").unwrap();
+    dir.git(&["commit", "-q", "-am", "side"]);
+    dir.git(&["switch", "-q", "main"]);
+    fs::write(dir.path().join("f.txt"), b"one\ntwo\nTHREE\n").unwrap();
+    dir.git(&["commit", "-q", "-am", "main"]);
+    dir.git(&["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+    fs::write(dir.path().join("f.txt"), b"ONE\ntwo\nTHREE\nconflict-free edit\n").unwrap();
+    dir.git(&["commit", "-q", "--amend", "-a", "--no-edit"]);
+
+    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+
+    assert!(lines.iter().any(|line| line.starts_with("diff --cc f.txt")));
+    assert!(lines.iter().any(|line| line.starts_with("@@@ ")));
+}
+
+fn repository_of_lines(count: usize) -> TempDir {
+    let numbered: String = (0..count).map(|number| format!("{number}\n")).collect();
+
+    repository_with_file(numbered.as_bytes())
+}
+
+#[test]
+fn stops_at_ten_thousand_lines_and_says_the_diff_is_truncated() {
+    let dir = repository_of_lines(10_050);
+
+    let events = shown(dir.path(), &head_hash(dir.path()));
+
+    let lines = shown_lines(&events);
+    assert_eq!(lines.len(), 10_001);
+    assert_eq!(lines.last().unwrap(), "diff truncated at 10,000 lines");
+    assert!(matches!(events.last(), Some(Shown::Done)));
+}
+
+#[test]
+fn does_not_truncate_a_diff_of_exactly_ten_thousand_lines() {
+    let one = repository_of_lines(1);
+    let overhead = shown_lines(&shown(one.path(), &head_hash(one.path()))).len() - 1;
+    let dir = repository_of_lines(10_000 - overhead);
+
+    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+
+    assert_eq!(lines.len(), 10_000);
+    assert_ne!(lines.last().unwrap(), "diff truncated at 10,000 lines");
+}
+
+#[test]
+fn an_unknown_hash_ends_with_gits_message() {
+    let dir = repository_with_file(b"x\n");
+
+    let events = shown(dir.path(), &"0".repeat(40));
+
+    let Some(Shown::Failed(message)) = events.last() else {
+        panic!("expected Failed");
+    };
+    assert!(message.contains("bad object"));
+}
+
+#[test]
+fn stopping_the_reader_closes_the_channel_without_done() {
+    let dir = repository_of_lines(50);
+    let reader = start_show(dir.path(), &head_hash(dir.path())).unwrap();
+
+    reader.stop();
+    let rest: Vec<_> = reader.events.iter().collect();
+
+    assert!(rest.iter().all(|event| matches!(event, Shown::Lines(_))));
+}
+
+#[test]
+fn reads_the_first_batch_of_256_lines_then_the_rest() {
+    let dir = repository_of_lines(600);
+
+    let sizes: Vec<usize> = shown(dir.path(), &head_hash(dir.path()))
+        .iter()
+        .filter_map(|event| match event {
+            Shown::Lines(lines) => Some(lines.len()),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(sizes[0], 256);
+    assert!(sizes.len() > 1);
+}

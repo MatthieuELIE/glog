@@ -1,7 +1,7 @@
 use std::{
     io::{BufRead, BufReader, Read},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStderr, ChildStdout, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -19,6 +19,8 @@ use crate::{
 const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%D%x1f%at%x1f%an%x1f%s";
 const FIRST_BATCH: usize = 256;
 const BATCH: usize = 4096;
+const MAX_DIFF_LINES: usize = 10_000;
+const TRUNCATED: &str = "diff truncated at 10,000 lines";
 const WAIT_POLL: Duration = Duration::from_millis(5);
 
 pub enum Loaded {
@@ -27,13 +29,19 @@ pub enum Loaded {
     Failed(String),
 }
 
-pub struct Reader {
-    pub events: Receiver<Loaded>,
+pub enum Shown {
+    Lines(Vec<String>),
+    Done,
+    Failed(String),
+}
+
+pub struct Reader<E = Loaded> {
+    pub events: Receiver<E>,
     child: Arc<Mutex<Child>>,
     stopped: Arc<AtomicBool>,
 }
 
-impl Reader {
+impl<E> Reader<E> {
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         if let Ok(mut child) = self.child.lock() {
@@ -77,12 +85,55 @@ fn stream_commits(stdout: impl Read, events: &Sender<Loaded>) -> bool {
     batch.is_empty() || events.send(Loaded::Commits(batch)).is_ok()
 }
 
-fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Loaded {
+enum Streamed {
+    Complete,
+    Truncated,
+    Gone,
+}
+
+fn stream_lines(stdout: impl Read, events: &Sender<Shown>) -> Streamed {
+    let mut lines = BufReader::new(stdout);
+    let mut line = Vec::new();
+    let mut batch = Vec::new();
+    let mut sent = 0;
+
+    loop {
+        line.clear();
+        match lines.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if sent + batch.len() == MAX_DIFF_LINES {
+            batch.push(TRUNCATED.to_string());
+
+            if events.send(Shown::Lines(batch)).is_err() {
+                return Streamed::Gone;
+            }
+
+            return Streamed::Truncated;
+        }
+        batch.push(String::from_utf8_lossy(&line).trim_end_matches('\n').to_string());
+        if batch.len() >= batch_size(sent) {
+            sent += batch.len();
+            if events.send(Shown::Lines(std::mem::take(&mut batch))).is_err() {
+                return Streamed::Gone;
+            }
+        }
+    }
+
+    if batch.is_empty() || events.send(Shown::Lines(batch)).is_ok() {
+        return Streamed::Complete;
+    }
+
+    Streamed::Gone
+}
+
+fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Result<(), String> {
     let mut message = String::new();
     let _ = stderr.read_to_string(&mut message);
     let status = loop {
         let Ok(waited) = child.lock().map(|mut child| child.try_wait()) else {
-            return Loaded::Failed("git reader panicked".to_string());
+            return Err("git reader panicked".to_string());
         };
         match waited {
             Ok(Some(status)) => break Ok(status),
@@ -92,10 +143,24 @@ fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Loaded {
     };
 
     match status {
-        Ok(status) if status.success() => Loaded::Done,
-        Ok(status) if message.trim().is_empty() => Loaded::Failed(format!("git exited with {status}")),
-        Ok(_) => Loaded::Failed(message.trim_end().to_string()),
-        Err(error) => Loaded::Failed(format!("cannot wait for git: {error}")),
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) if message.trim().is_empty() => Err(format!("git exited with {status}")),
+        Ok(_) => Err(message.trim_end().to_string()),
+        Err(error) => Err(format!("cannot wait for git: {error}")),
+    }
+}
+
+fn loaded(result: Result<(), String>) -> Loaded {
+    match result {
+        Ok(()) => Loaded::Done,
+        Err(message) => Loaded::Failed(message),
+    }
+}
+
+fn shown(result: Result<(), String>) -> Shown {
+    match result {
+        Ok(()) => Shown::Done,
+        Err(message) => Shown::Failed(message),
     }
 }
 
@@ -147,11 +212,11 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
     })
 }
 
-pub fn start(dir: &Path) -> Result<Reader, String> {
+fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStderr), String> {
     let mut child = Command::new("git")
         .current_dir(dir)
         .env("LC_ALL", "C")
-        .args(["log", "--all", "--topo-order", "--decorate=full", LOG_FORMAT])
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -159,6 +224,12 @@ pub fn start(dir: &Path) -> Result<Reader, String> {
         .map_err(|error| format!("cannot run git: {error}"))?;
     let stdout = child.stdout.take().ok_or("cannot read git output")?;
     let stderr = child.stderr.take().ok_or("cannot read git errors")?;
+
+    Ok((child, stdout, stderr))
+}
+
+pub fn start(dir: &Path) -> Result<Reader, String> {
+    let (child, stdout, stderr) = spawn_git(dir, &["log", "--all", "--topo-order", "--decorate=full", LOG_FORMAT])?;
     let child = Arc::new(Mutex::new(child));
     let stopped = Arc::new(AtomicBool::new(false));
     let (sender, events) = channel();
@@ -167,8 +238,37 @@ pub fn start(dir: &Path) -> Result<Reader, String> {
     let thread_stopped = Arc::clone(&stopped);
     thread::spawn(move || {
         let listening = stream_commits(stdout, &sender);
-        let last = finish(&thread_child, stderr);
+        let last = loaded(finish(&thread_child, stderr));
         if listening && !thread_stopped.load(Ordering::SeqCst) {
+            let _ = sender.send(last);
+        }
+    });
+
+    Ok(Reader { events, child, stopped })
+}
+
+pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
+    let (child, stdout, stderr) = spawn_git(dir, &["show", "--no-color", "--stat", "--patch", "--format=%b", hash])?;
+    let child = Arc::new(Mutex::new(child));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (sender, events) = channel();
+
+    let thread_child = Arc::clone(&child);
+    let thread_stopped = Arc::clone(&stopped);
+    thread::spawn(move || {
+        let last = match stream_lines(stdout, &sender) {
+            Streamed::Gone => return,
+            Streamed::Truncated => {
+                if let Ok(mut child) = thread_child.lock() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+
+                Shown::Done
+            }
+            Streamed::Complete => shown(finish(&thread_child, stderr)),
+        };
+        if !thread_stopped.load(Ordering::SeqCst) {
             let _ = sender.send(last);
         }
     });
