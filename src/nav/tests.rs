@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     history::History,
-    nav::{Loading, Session, Step, View, advance, draws_without_key, fit, follow, list_height, page, press, quits},
+    nav::{Loading, Session, Step, View, advance, draws_without_key, fit, follow, list_height, page, press, quits, tick},
     parse::parse,
 };
 
@@ -224,14 +226,28 @@ fn advance_during_the_input_types_q_and_quits_only_on_ctrl_c() {
 }
 
 #[test]
-fn the_loop_draws_without_a_key_while_the_history_or_a_git_show_is_being_read() {
-    assert!(draws_without_key(&Loading::Reading, false));
-    assert!(draws_without_key(&Loading::Done, true));
-    assert!(draws_without_key(&Loading::Failed(String::new()), true));
+fn the_loop_draws_without_a_key_while_the_history_or_a_git_show_is_being_read_or_the_panel_slides() {
+    assert!(draws_without_key(&Loading::Reading, false, false));
+    assert!(draws_without_key(&Loading::Done, true, false));
+    assert!(draws_without_key(&Loading::Failed(String::new()), true, false));
+    assert!(draws_without_key(&Loading::Done, false, true));
+    assert!(draws_without_key(&Loading::Failed(String::new()), false, true));
 }
 
 #[test]
-fn the_loop_waits_for_a_key_once_nothing_is_being_read() {
-    assert!(!draws_without_key(&Loading::Done, false));
-    assert!(!draws_without_key(&Loading::Failed(String::new()), false));
+fn the_effect_runs_for_a_hundred_and_twenty_milliseconds_after_enter_then_the_loop_may_wait_again() {
+    let history = history_of(5);
+    let Step::Continue(opened, _) = advance(Session::default(), key(KeyCode::Enter, NONE), &history, 60, 10) else {
+        panic!("enter quit")
+    };
+
+    assert!(opened.slide.is_some());
+    assert!(tick(opened.clone(), Duration::from_millis(119)).slide.is_some());
+    assert!(tick(opened, Duration::from_millis(120)).slide.is_none());
+}
+
+#[test]
+fn the_loop_waits_for_a_key_once_nothing_is_being_read_and_the_panel_rests() {
+    assert!(!draws_without_key(&Loading::Done, false, false));
+    assert!(!draws_without_key(&Loading::Failed(String::new()), false, false));
 }

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::{
     Terminal,
     backend::{Backend, TestBackend},
@@ -9,7 +11,7 @@ use ratatui::{
 use crate::{
     draw::{max_offset, render, reveal_offset},
     history::History,
-    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press, receive_show},
+    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press, receive_show, tick},
     parse::parse,
     read::{Identity, Shown},
 };
@@ -59,7 +61,10 @@ enum Input {
     Key(KeyEvent),
     Commits(String),
     Show(Shown),
+    Elapsed(Duration),
 }
+
+const SLIDE: Duration = Duration::from_millis(1000);
 
 fn draw_inputs(log: &str, width: u16, height: u16, inputs: &[Input]) -> Buffer {
     draw_inputs_identified(log, width, height, inputs, &Loading::Done, &Identity::default())
@@ -111,8 +116,12 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
                 session = complete_search(session, &history);
             }
             Input::Show(event) => session = receive_show(session, event.clone()),
+            Input::Elapsed(time) => session = tick(session, *time),
         }
         session = frame_after(session, &history);
+    }
+    if !matches!(inputs.last(), Some(Input::Elapsed(_))) {
+        frame_after(tick(session, SLIDE), &history);
     }
 
     (terminal, effects)
@@ -2681,4 +2690,103 @@ fn lines_received_with_no_panel_open_change_nothing() {
     let with = draw_inputs(&header_log(), 100, 5, &[typed("j"), vec![show(&["a"])]].concat());
 
     assert_eq!(with, without);
+}
+
+fn elapsed(milliseconds: u64) -> Input {
+    Input::Elapsed(Duration::from_millis(milliseconds))
+}
+
+fn enter() -> Input {
+    press_key(KeyCode::Enter)
+}
+
+#[test]
+fn the_panel_starts_hidden_at_the_right_edge_when_it_opens() {
+    let buffer = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(0)]);
+
+    for y in 0..5 {
+        assert_eq!(mantle_columns(&buffer, y), Vec::<u16>::new(), "{y}");
+    }
+}
+
+#[test]
+fn the_panel_slides_in_from_the_right_edge_by_its_left_edge_only() {
+    let without = draw_inputs(&five_commits(), 100, 5, &[]);
+    let halfway = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(60)]);
+
+    for y in 0..5 {
+        assert_eq!(mantle_columns(&halfway, y), (70..100).collect::<Vec<u16>>(), "{y}");
+        for x in 0..70 {
+            assert_eq!(halfway[(x, y)], without[(x, y)], "{x} {y}");
+        }
+    }
+    assert_eq!(text_from(&halfway, 0, 70), "eeeeeeee0000000000000000000000");
+}
+
+#[test]
+fn the_panel_position_depends_only_on_the_time_elapsed_whatever_the_frames_between() {
+    let in_one_step = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(90)]);
+    let in_three_steps = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(30), elapsed(30), elapsed(30)]);
+
+    assert_eq!(in_one_step, in_three_steps);
+}
+
+#[test]
+fn the_panel_is_fully_open_once_the_effect_lasts_a_hundred_and_twenty_milliseconds() {
+    let buffer = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(120)]);
+
+    for y in 0..5 {
+        assert_eq!(mantle_columns(&buffer, y), (40..100).collect::<Vec<u16>>(), "{y}");
+    }
+}
+
+#[test]
+fn the_panel_slides_back_to_the_right_edge_when_it_closes_and_is_still_drawn_meanwhile() {
+    let halfway = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(120), enter(), elapsed(60)]);
+    let gone = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(120), enter(), elapsed(120)]);
+
+    for y in 0..5 {
+        assert_eq!(mantle_columns(&halfway, y), (70..100).collect::<Vec<u16>>(), "{y}");
+        assert_eq!(mantle_columns(&gone, y), Vec::<u16>::new(), "{y}");
+    }
+    assert_eq!(text_from(&halfway, 0, 70), "eeeeeeee0000000000000000000000");
+}
+
+#[test]
+fn opening_asks_for_the_git_show_at_once_and_closing_asks_to_stop_it_while_the_panel_is_still_drawn() {
+    assert_eq!(effects_after(&twins_log(), &[enter(), elapsed(0)]), vec![Effect::Show(full_hash('1'))]);
+    assert_eq!(
+        effects_after(&twins_log(), &[enter(), elapsed(120), enter(), elapsed(0)]),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow]
+    );
+}
+
+#[test]
+fn a_key_pressed_during_the_effect_acts_at_once() {
+    assert_eq!(
+        effects_after(&twins_log(), &[enter(), elapsed(30), press_key(KeyCode::Char('y')), elapsed(10)]),
+        vec![Effect::Show(full_hash('1')), Effect::Copy(full_hash('1'))]
+    );
+    assert_eq!(
+        effects_after(
+            &twins_log(),
+            &[
+                enter(),
+                elapsed(120),
+                enter(),
+                elapsed(30),
+                press_key(KeyCode::Char('j')),
+                press_key(KeyCode::Char('y'))
+            ]
+        ),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow, Effect::Copy(full_hash('2'))]
+    );
+}
+
+#[test]
+fn closing_in_mid_course_slides_back_from_where_the_panel_was() {
+    let opening = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(30)]);
+    let reversed = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(30), enter(), elapsed(0)]);
+
+    assert_eq!(mantle_columns(&opening, 0), mantle_columns(&reversed, 0));
 }

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
@@ -6,6 +8,7 @@ use crate::{
     panel::{Panel, receive},
     read::Shown,
     search::{Search, complete, next_after, previous_before, scan},
+    slide::{self, Slide, start},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -21,7 +24,8 @@ pub struct Session {
     pub input: Option<String>,
     pub search: Option<Search>,
     pub notice: Option<String>,
-    pub panel: Option<Panel>,
+    pub panel: Option<Box<Panel>>,
+    pub slide: Option<Slide>,
 }
 
 /// What a key asks the event loop to do outside the session.
@@ -47,8 +51,8 @@ pub enum Loading {
     Failed(String),
 }
 
-pub fn draws_without_key(loading: &Loading, reading_show: bool) -> bool {
-    reading_show || matches!(loading, Loading::Reading)
+pub fn draws_without_key(loading: &Loading, reading_show: bool, sliding: bool) -> bool {
+    reading_show || sliding || matches!(loading, Loading::Reading)
 }
 
 pub fn list_height(terminal_height: usize) -> usize {
@@ -235,7 +239,15 @@ pub fn complete_search(session: Session, history: &History) -> Session {
 
 pub fn receive_show(session: Session, event: Shown) -> Session {
     Session {
-        panel: session.panel.map(|panel| receive(panel, event)),
+        panel: session.panel.map(|panel| Box::new(receive(*panel, event))),
+        ..session
+    }
+}
+
+/// Moves the sliding panel on by the time since the last frame.
+pub fn tick(session: Session, time: Duration) -> Session {
+    Session {
+        slide: session.slide.and_then(|slide| slide::advance(slide, time)),
         ..session
     }
 }
@@ -248,7 +260,15 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     }
 
     if matches!(key.code, KeyCode::Esc | KeyCode::Enter) && session.panel.is_some() {
-        return Step::Continue(Session { panel: None, ..session }, vec![Effect::StopShow]);
+        let slide = start(session.slide.take(), false, session.panel.take());
+
+        return Step::Continue(
+            Session {
+                slide: Some(slide),
+                ..session
+            },
+            vec![Effect::StopShow],
+        );
     }
 
     if key.code == KeyCode::Esc {
@@ -260,7 +280,8 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
 
         return Step::Continue(
             Session {
-                panel: Some(Panel::new(session.view.selected)),
+                panel: Some(Box::new(Panel::new(session.view.selected))),
+                slide: Some(start(session.slide, true, None)),
                 ..session
             },
             vec![Effect::Show(hash)],
