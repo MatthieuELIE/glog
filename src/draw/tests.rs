@@ -2517,7 +2517,7 @@ fn closing_the_panel_asks_to_stop_the_git_show_by_enter_or_escape() {
 
 #[test]
 fn reopening_the_panel_on_another_commit_asks_for_its_own_git_show() {
-    let inputs = [opened(""), typed("j"), vec![press_key(KeyCode::Enter)], vec![press_key(KeyCode::Enter)]].concat();
+    let inputs = [opened(""), vec![press_key(KeyCode::Enter)], typed("j"), vec![press_key(KeyCode::Enter)]].concat();
 
     assert_eq!(
         effects_after(&twins_log(), &inputs),
@@ -2789,4 +2789,68 @@ fn closing_in_mid_course_slides_back_from_where_the_panel_was() {
     let reversed = draw_inputs(&five_commits(), 100, 5, &[enter(), elapsed(30), enter(), elapsed(0)]);
 
     assert_eq!(mantle_columns(&opening, 0), mantle_columns(&reversed, 0));
+}
+
+fn numbered(count: usize) -> Vec<String> {
+    (1..=count).map(|number| format!("line {number}")).collect()
+}
+
+fn scrolled_panel(count: usize, keys: &str) -> Buffer {
+    let lines = numbered(count);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&lines)], typed(keys)].concat())
+}
+
+#[test]
+fn j_with_the_panel_open_scrolls_the_diff_one_line_and_keeps_the_header() {
+    let buffer = scrolled_panel(20, "jj");
+
+    assert_eq!(text_from(&buffer, 3, 40), "second subject");
+    assert_eq!(text_from(&buffer, 5, 40), "line 3");
+    assert_eq!(text_from(&buffer, 13, 40), "line 11");
+}
+
+#[test]
+fn j_with_the_panel_open_leaves_the_selected_commit_where_it_was() {
+    let buffer = scrolled_panel(20, "j");
+
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(buffer[(0, 1)].bg, SURFACE0);
+}
+
+#[test]
+fn k_with_the_panel_open_scrolls_the_diff_back_one_line() {
+    let buffer = scrolled_panel(20, "jjjk");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 3");
+}
+
+#[test]
+fn k_at_the_top_of_the_diff_stays_there() {
+    let buffer = scrolled_panel(20, "kk");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+}
+
+#[test]
+fn j_stops_when_the_last_line_of_the_diff_is_at_the_bottom_of_the_panel() {
+    let buffer = scrolled_panel(20, &"j".repeat(30));
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 12");
+    assert_eq!(text_from(&buffer, 13, 40), "line 20");
+}
+
+#[test]
+fn j_does_not_scroll_a_diff_that_fits_in_the_panel() {
+    let buffer = scrolled_panel(9, "jjj");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+}
+
+#[test]
+fn a_scroll_stopped_at_the_bottom_needs_one_k_to_move_back_up() {
+    let buffer = scrolled_panel(20, &format!("{}k", "j".repeat(30)));
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 11");
 }

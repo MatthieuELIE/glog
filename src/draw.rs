@@ -423,7 +423,13 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
     };
     let mut lines = header_lines(history, panel.row, now);
     lines.push(Line::default());
-    lines.extend(panel.lines.iter().map(|line| Line::styled(line.text.clone(), diff_style(line.kind))));
+    lines.extend(
+        panel
+            .lines
+            .iter()
+            .skip(panel.scroll)
+            .map(|line| Line::styled(line.text.clone(), diff_style(line.kind))),
+    );
 
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines).style(Style::new().bg(MANTLE)), area);
