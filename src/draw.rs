@@ -14,11 +14,11 @@ use crate::{
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
-    panel::Panel,
+    panel::{Kind, Panel},
     parse::{Ref, RefKind},
     read::Identity,
     search::{Search, find, find_in_hash},
-    theme::{BASE, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
+    theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
 const DATE_WIDTH: usize = 4;
@@ -403,11 +403,24 @@ fn header_lines(history: &History, row: usize, now: i64) -> Vec<Line<'static>> {
     ]
 }
 
-fn render_panel(frame: &mut Frame, list_area: Rect, panel: Panel, history: &History, now: i64) {
+fn diff_style(kind: Kind) -> Style {
+    match kind {
+        Kind::Add => Style::new().fg(GREEN),
+        Kind::Remove | Kind::Failure => Style::new().fg(RED),
+        Kind::Hunk => Style::new().fg(BLUE),
+        Kind::File => Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
+        Kind::Context => Style::new().fg(SUBTEXT),
+    }
+}
+
+fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, history: &History, now: i64) {
     let [_, area] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
+    let mut lines = header_lines(history, panel.row, now);
+    lines.push(Line::default());
+    lines.extend(panel.lines.iter().map(|line| Line::styled(line.text.clone(), diff_style(line.kind))));
 
     frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(header_lines(history, panel.row, now)).style(Style::new().bg(MANTLE)), area);
+    frame.render_widget(Paragraph::new(lines).style(Style::new().bg(MANTLE)), area);
 }
 
 pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, identity: &Identity, now: i64) {
@@ -466,7 +479,7 @@ pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: 
 
     frame.render_widget(List::new(items), list_area);
 
-    if let Some(panel) = session.panel {
+    if let Some(panel) = &session.panel {
         render_panel(frame, list_area, panel, history, now);
     }
 }

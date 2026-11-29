@@ -29,6 +29,7 @@ pub enum Loaded {
     Failed(String),
 }
 
+#[derive(Clone, Debug)]
 pub enum Shown {
     Lines(Vec<String>),
     Done,
