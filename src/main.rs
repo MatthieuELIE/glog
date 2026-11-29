@@ -180,7 +180,7 @@ fn first_event(reader: &Reader) -> Loaded {
 #[command(
     version,
     about = "A coloured git log graph for the terminal that never changes the repository",
-    after_help = "Keys:\n  j       Move the selection down\n  k       Move the selection up\n  h       Scroll the graph left\n  l       Scroll the graph right\n  g       Select the first commit\n  G       Select the last loaded commit\n  Ctrl+d  Move the selection down half a page\n  Ctrl+u  Move the selection up half a page\n  /       Search for a commit\n  n       Select the next match\n  N       Select the previous match\n  Esc     Close the input, or clear the search\n  q       Quit\n  Ctrl+C  Quit"
+    after_help = "Keys:\n  j       Move the selection down, or scroll the diff down with the panel open\n  k       Move the selection up, or scroll the diff up with the panel open\n  h       Scroll the graph left, or the diff left with the panel open\n  l       Scroll the graph right, or the diff right with the panel open\n  g       Select the first commit, or scroll to the top of the diff\n  G       Select the last loaded commit, or scroll to the bottom of the diff\n  Ctrl+d  Move the selection down half a page, or scroll the diff down half a page\n  Ctrl+u  Move the selection up half a page, or scroll the diff up half a page\n  /       Search for a commit\n  n       Select the next match\n  N       Select the previous match\n  Enter   Open the detail panel on the selected commit, or close it\n  J       Move the selection down with the panel open\n  K       Move the selection up with the panel open\n  y       Copy the hash of the selected commit\n  Esc     Close the input or the panel, or clear the search\n  q       Quit\n  Ctrl+C  Quit"
 )]
 struct Cli {}
 
