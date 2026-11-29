@@ -2904,3 +2904,28 @@ fn ctrl_d_does_not_scroll_a_diff_that_fits_in_the_panel() {
 
     assert_eq!(text_from(&buffer, 5, 40), "line 1");
 }
+
+#[test]
+fn capital_g_with_the_panel_open_goes_to_the_end_of_the_diff_and_leaves_the_selection() {
+    let buffer = scrolled_panel(30, "G");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 22");
+    assert_eq!(text_from(&buffer, 13, 40), "line 30");
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(buffer[(0, 1)].bg, SURFACE0);
+}
+
+#[test]
+fn g_with_the_panel_open_goes_back_to_the_start_of_the_diff() {
+    let buffer = scrolled_panel(30, "Gg");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(buffer[(0, 1)].bg, SURFACE0);
+}
+
+#[test]
+fn capital_g_does_not_scroll_a_diff_that_fits_in_the_panel() {
+    let buffer = scrolled_panel(9, "G");
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+}

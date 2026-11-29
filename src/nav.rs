@@ -323,6 +323,7 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     let scrolls = match (character, control) {
         ('j' | 'k', false) => Some((character == 'j', 1)),
         ('d' | 'u', true) => Some((character == 'd', page(terminal_height))),
+        ('g' | 'G', false) => Some((character == 'G', usize::MAX)),
         _ => None,
     };
 
