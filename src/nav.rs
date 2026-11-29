@@ -29,6 +29,10 @@ pub struct Session {
 pub enum Effect {
     /// Put this text in the terminal's clipboard.
     Copy(String),
+    /// Start reading `git show` of the commit with this full hash.
+    Show(String),
+    /// Stop reading `git show`.
+    StopShow,
 }
 
 #[derive(Debug, PartialEq)]
@@ -41,6 +45,10 @@ pub enum Loading {
     Reading,
     Done,
     Failed(String),
+}
+
+pub fn draws_without_key(loading: &Loading, reading_show: bool) -> bool {
+    reading_show || matches!(loading, Loading::Reading)
 }
 
 pub fn list_height(terminal_height: usize) -> usize {
@@ -240,7 +248,7 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     }
 
     if matches!(key.code, KeyCode::Esc | KeyCode::Enter) && session.panel.is_some() {
-        return Step::Continue(Session { panel: None, ..session }, Vec::new());
+        return Step::Continue(Session { panel: None, ..session }, vec![Effect::StopShow]);
     }
 
     if key.code == KeyCode::Esc {
@@ -248,12 +256,14 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     }
 
     if key.code == KeyCode::Enter {
+        let hash = history.full_hash(session.view.selected);
+
         return Step::Continue(
             Session {
                 panel: Some(Panel::new(session.view.selected)),
                 ..session
             },
-            Vec::new(),
+            vec![Effect::Show(hash)],
         );
     }
 

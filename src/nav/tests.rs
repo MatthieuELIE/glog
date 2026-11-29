@@ -2,7 +2,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     history::History,
-    nav::{Session, Step, View, advance, fit, follow, list_height, page, press, quits},
+    nav::{Loading, Session, Step, View, advance, draws_without_key, fit, follow, list_height, page, press, quits},
     parse::parse,
 };
 
@@ -221,4 +221,17 @@ fn advance_during_the_input_types_q_and_quits_only_on_ctrl_c() {
         )
     );
     assert_eq!(advance(opened, key(KeyCode::Char('c'), CTRL), &history, 60, 10), Step::Quit);
+}
+
+#[test]
+fn the_loop_draws_without_a_key_while_the_history_or_a_git_show_is_being_read() {
+    assert!(draws_without_key(&Loading::Reading, false));
+    assert!(draws_without_key(&Loading::Done, true));
+    assert!(draws_without_key(&Loading::Failed(String::new()), true));
+}
+
+#[test]
+fn the_loop_waits_for_a_key_once_nothing_is_being_read() {
+    assert!(!draws_without_key(&Loading::Done, false));
+    assert!(!draws_without_key(&Loading::Failed(String::new()), false));
 }
