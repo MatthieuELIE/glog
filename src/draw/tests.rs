@@ -2854,3 +2854,53 @@ fn a_scroll_stopped_at_the_bottom_needs_one_k_to_move_back_up() {
 
     assert_eq!(text_from(&buffer, 5, 40), "line 11");
 }
+
+fn ctrl(key: char, times: usize) -> Vec<Input> {
+    vec![Input::Key(KeyEvent::new(KeyCode::Char(key), CTRL)); times]
+}
+
+fn half_paged_panel(count: usize, chords: &[Input]) -> Buffer {
+    let lines = numbered(count);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&lines)], chords.to_vec()].concat())
+}
+
+#[test]
+fn ctrl_d_with_the_panel_open_scrolls_the_diff_half_the_panel_height_and_leaves_the_selection() {
+    let buffer = half_paged_panel(30, &ctrl('d', 1));
+
+    assert_eq!(text_from(&buffer, 3, 40), "second subject");
+    assert_eq!(text_from(&buffer, 5, 40), "line 8");
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(buffer[(0, 1)].bg, SURFACE0);
+}
+
+#[test]
+fn ctrl_u_with_the_panel_open_scrolls_the_diff_back_half_the_panel_height() {
+    let buffer = half_paged_panel(30, &[ctrl('d', 2), ctrl('u', 1)].concat());
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 8");
+}
+
+#[test]
+fn ctrl_u_at_the_top_of_the_diff_stays_there() {
+    let buffer = half_paged_panel(30, &ctrl('u', 2));
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+}
+
+#[test]
+fn ctrl_d_stops_when_the_last_line_of_the_diff_is_at_the_bottom_of_the_panel() {
+    let buffer = half_paged_panel(20, &ctrl('d', 5));
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 12");
+    assert_eq!(text_from(&buffer, 13, 40), "line 20");
+}
+
+#[test]
+fn ctrl_d_does_not_scroll_a_diff_that_fits_in_the_panel() {
+    let buffer = half_paged_panel(9, &ctrl('d', 2));
+
+    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+}
