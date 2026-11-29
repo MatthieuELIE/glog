@@ -48,18 +48,18 @@ impl Panel {
     }
 }
 
-/// Scrolls the diff one line down or up, never past its first line or the one that fills the panel's last row.
-pub fn scroll_line(panel: Panel, down: bool, panel_height: usize) -> Panel {
+/// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.
+pub fn scroll(panel: Panel, down: bool, step: usize, panel_height: usize) -> Panel {
     let last = panel.lines.len().saturating_sub(panel_height.saturating_sub(HEADER_ROWS));
     if down {
         return Panel {
-            scroll: (panel.scroll + 1).min(last),
+            scroll: (panel.scroll + step).min(last),
             ..panel
         };
     }
 
     Panel {
-        scroll: panel.scroll.saturating_sub(1),
+        scroll: panel.scroll.saturating_sub(step),
         ..panel
     }
 }

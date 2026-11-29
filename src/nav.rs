@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::{
     draw::reveal_offset,
     history::History,
-    panel::{Panel, receive, scroll_line},
+    panel::{Panel, receive, scroll},
     read::Shown,
     search::{Search, complete, next_after, previous_before, scan},
     slide::{self, Slide, start},
@@ -319,11 +319,17 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
         );
     }
 
-    if matches!(character, 'j' | 'k')
-        && !key.modifiers.contains(KeyModifiers::CONTROL)
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let scrolls = match (character, control) {
+        ('j' | 'k', false) => Some((character == 'j', 1)),
+        ('d' | 'u', true) => Some((character == 'd', page(terminal_height))),
+        _ => None,
+    };
+
+    if let Some((down, step)) = scrolls
         && let Some(panel) = session.panel.take()
     {
-        let panel = Box::new(scroll_line(*panel, character == 'j', list_height(terminal_height)));
+        let panel = Box::new(scroll(*panel, down, step, list_height(terminal_height)));
 
         return Step::Continue(
             Session {
