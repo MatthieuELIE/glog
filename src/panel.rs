@@ -4,6 +4,9 @@ use crate::read::Shown;
 
 const TAB_STOP: usize = 4;
 
+/// The rows the header and the blank line under it take at the top of the panel.
+pub const HEADER_ROWS: usize = 5;
+
 /// What a line of the diff is, which decides its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -28,6 +31,8 @@ pub struct Panel {
     pub row: usize,
     /// The lines of `git show` received so far, or the message of its failure.
     pub lines: Vec<Line>,
+    /// The number of lines of the diff scrolled out of the top of the panel.
+    pub scroll: usize,
     /// The number of prefix columns of the lines of the current hunk, when inside one.
     hunk_columns: Option<usize>,
 }
@@ -37,8 +42,25 @@ impl Panel {
         Self {
             row,
             lines: Vec::new(),
+            scroll: 0,
             hunk_columns: None,
         }
+    }
+}
+
+/// Scrolls the diff one line down or up, never past its first line or the one that fills the panel's last row.
+pub fn scroll_line(panel: Panel, down: bool, panel_height: usize) -> Panel {
+    let last = panel.lines.len().saturating_sub(panel_height.saturating_sub(HEADER_ROWS));
+    if down {
+        return Panel {
+            scroll: (panel.scroll + 1).min(last),
+            ..panel
+        };
+    }
+
+    Panel {
+        scroll: panel.scroll.saturating_sub(1),
+        ..panel
     }
 }
 
