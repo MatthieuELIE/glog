@@ -53,7 +53,7 @@ pub fn scroll(panel: Panel, down: bool, step: usize, panel_height: usize) -> Pan
     let last = panel.lines.len().saturating_sub(panel_height.saturating_sub(HEADER_ROWS));
     if down {
         return Panel {
-            scroll: (panel.scroll + step).min(last),
+            scroll: panel.scroll.saturating_add(step).min(last),
             ..panel
         };
     }
