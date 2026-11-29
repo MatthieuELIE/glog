@@ -3,13 +3,15 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    draw::reveal_offset,
+    draw::{panel_columns, reveal_offset},
     history::History,
-    panel::{Panel, receive, scroll},
+    panel::{Panel, receive, scroll, scroll_sideways},
     read::Shown,
     search::{Search, complete, next_after, previous_before, scan},
     slide::{self, Slide, start},
 };
+
+const SIDEWAYS_STEP: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
@@ -331,6 +333,21 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
         && let Some(panel) = session.panel.take()
     {
         let panel = Box::new(scroll(*panel, down, step, list_height(terminal_height)));
+
+        return Step::Continue(
+            Session {
+                panel: Some(panel),
+                ..session
+            },
+            Vec::new(),
+        );
+    }
+
+    if matches!(character, 'h' | 'l')
+        && !control
+        && let Some(panel) = session.panel.take()
+    {
+        let panel = Box::new(scroll_sideways(*panel, character == 'l', SIDEWAYS_STEP, panel_columns(terminal_width)));
 
         return Step::Continue(
             Session {

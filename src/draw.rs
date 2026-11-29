@@ -14,7 +14,7 @@ use crate::{
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
-    panel::{Kind, Panel},
+    panel::{Kind, Panel, from_column},
     parse::{Ref, RefKind},
     read::Identity,
     search::{Search, find, find_in_hash},
@@ -391,6 +391,10 @@ fn panel_width(width: u16) -> u16 {
     u16::try_from(usize::from(width) * PANEL_PERCENT / 100).unwrap_or(width)
 }
 
+pub fn panel_columns(terminal_width: usize) -> usize {
+    usize::from(panel_width(u16::try_from(terminal_width).unwrap_or(u16::MAX)))
+}
+
 fn header_lines(history: &History, row: usize, now: i64) -> Vec<Line<'static>> {
     vec![
         Line::styled(history.full_hash(row), Style::new().fg(OVERLAY)),
@@ -428,7 +432,7 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
             .lines
             .iter()
             .skip(panel.scroll)
-            .map(|line| Line::styled(line.text.clone(), diff_style(line.kind))),
+            .map(|line| Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind))),
     );
 
     frame.render_widget(Clear, area);
