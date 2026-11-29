@@ -2471,7 +2471,10 @@ fn escape_during_a_search_input_with_the_panel_open_closes_the_input_and_keeps_t
 fn y_with_the_panel_open_copies_the_full_hash_of_the_selected_commit_and_shows_the_notice() {
     let inputs = [opened("j"), typed("y")].concat();
 
-    assert_eq!(effects_after(&twins_log(), &inputs), vec![Effect::Copy(full_hash('2'))]);
+    assert_eq!(
+        effects_after(&twins_log(), &inputs),
+        vec![Effect::Show(full_hash('2')), Effect::Copy(full_hash('2'))]
+    );
     assert!(last_row(&draw_inputs(&twins_log(), 100, 5, &inputs)).starts_with("copied abcdef0 "));
 }
 
@@ -2479,8 +2482,43 @@ fn y_with_the_panel_open_copies_the_full_hash_of_the_selected_commit_and_shows_t
 fn y_with_the_panel_open_is_a_character_of_the_query_during_the_input() {
     let inputs = [opened(""), typed("/y")].concat();
 
-    assert_eq!(effects_after(&twins_log(), &inputs), Vec::new());
+    assert_eq!(effects_after(&twins_log(), &inputs), vec![Effect::Show(full_hash('1'))]);
     assert!(last_row(&draw_inputs(&twins_log(), 100, 5, &inputs)).starts_with("/y "));
+}
+
+#[test]
+fn enter_asks_for_the_git_show_of_the_selected_commit_by_its_full_hash() {
+    assert_eq!(effects_after(&twins_log(), &opened("j")), vec![Effect::Show(full_hash('2'))]);
+}
+
+#[test]
+fn closing_the_panel_asks_to_stop_the_git_show_by_enter_or_escape() {
+    let by_enter = [opened(""), vec![press_key(KeyCode::Enter)]].concat();
+    let by_escape = [opened(""), vec![press_key(KeyCode::Esc)]].concat();
+
+    assert_eq!(
+        effects_after(&twins_log(), &by_enter),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow]
+    );
+    assert_eq!(
+        effects_after(&twins_log(), &by_escape),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow]
+    );
+}
+
+#[test]
+fn reopening_the_panel_on_another_commit_asks_for_its_own_git_show() {
+    let inputs = [opened(""), typed("j"), vec![press_key(KeyCode::Enter)], vec![press_key(KeyCode::Enter)]].concat();
+
+    assert_eq!(
+        effects_after(&twins_log(), &inputs),
+        vec![Effect::Show(full_hash('1')), Effect::StopShow, Effect::Show(full_hash('2'))]
+    );
+}
+
+#[test]
+fn enter_in_a_search_input_asks_for_no_git_show() {
+    assert_eq!(effects_after(&twins_log(), &searching("abc")), Vec::new());
 }
 
 fn show(lines: &[&str]) -> Input {

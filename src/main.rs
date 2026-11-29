@@ -11,8 +11,8 @@ use glog::{
     clipboard::osc52,
     draw::{max_offset, render},
     history::History,
-    nav::{Effect, Loading, Session, Step, advance, complete_search, fit, list_height},
-    read::{Identity, Loaded, Reader, identity, start},
+    nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit, list_height, receive_show},
+    read::{Identity, Loaded, Reader, Shown, identity, start, start_show},
 };
 use ratatui::{
     DefaultTerminal,
@@ -44,8 +44,35 @@ fn drain(reader: &Reader, history: &mut History, loading: Loading) -> Loading {
     loading
 }
 
-fn key_pressed(loading: &Loading) -> io::Result<Option<event::KeyEvent>> {
-    if matches!(loading, Loading::Reading) && !event::poll(POLL)? {
+fn drain_show(show: &mut Option<Reader<Shown>>, session: Session) -> Session {
+    let mut session = session;
+
+    while let Some(reader) = show {
+        match reader.events.try_recv() {
+            Ok(Shown::Lines(lines)) => session = receive_show(session, Shown::Lines(lines)),
+            Ok(last) => {
+                session = receive_show(session, last);
+                *show = None;
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                session = receive_show(session, Shown::Failed("git stopped unexpectedly".to_string()));
+                *show = None;
+            }
+        }
+    }
+
+    session
+}
+
+fn stop_show(show: &mut Option<Reader<Shown>>) {
+    if let Some(reader) = show.take() {
+        reader.stop();
+    }
+}
+
+fn key_pressed(loading: &Loading, reading_show: bool) -> io::Result<Option<event::KeyEvent>> {
+    if draws_without_key(loading, reading_show) && !event::poll(POLL)? {
         return Ok(None);
     }
 
@@ -55,22 +82,35 @@ fn key_pressed(loading: &Loading) -> io::Result<Option<event::KeyEvent>> {
     }
 }
 
-fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>) -> io::Result<()> {
+fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>, show: &mut Option<Reader<Shown>>, session: Session) -> io::Result<Session> {
+    let mut session = session;
+
     for effect in effects {
         match effect {
             Effect::Copy(text) => terminal.backend_mut().write_all(osc52(&text).as_bytes())?,
+            Effect::Show(hash) => {
+                stop_show(show);
+                match start_show(Path::new("."), &hash) {
+                    Ok(reader) => *show = Some(reader),
+                    Err(message) => session = receive_show(session, Shown::Failed(message)),
+                }
+            }
+            Effect::StopShow => stop_show(show),
         }
     }
+    terminal.backend_mut().flush()?;
 
-    terminal.backend_mut().flush()
+    Ok(session)
 }
 
 fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut History, identity: &Identity, now: i64) -> io::Result<()> {
     let mut session = Session::default();
     let mut loading = Loading::Reading;
+    let mut show = None;
 
     loop {
         loading = drain(reader, history, loading);
+        session = drain_show(&mut show, session);
         session = complete_search(std::mem::take(&mut session), history);
         let size = terminal.size()?;
         session.view = fit(
@@ -81,7 +121,7 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         );
         terminal.draw(|frame| render(frame, history, &session, &loading, identity, now))?;
 
-        if let Some(key) = key_pressed(&loading)? {
+        if let Some(key) = key_pressed(&loading, show.is_some())? {
             match advance(
                 std::mem::take(&mut session),
                 key,
@@ -90,10 +130,13 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
                 usize::from(size.height),
             ) {
                 Step::Continue(next, effects) => {
-                    session = next;
-                    run_effects(terminal, effects)?;
+                    session = run_effects(terminal, effects, &mut show, next)?;
                 }
-                Step::Quit => return Ok(()),
+                Step::Quit => {
+                    stop_show(&mut show);
+
+                    return Ok(());
+                }
             }
         }
     }
