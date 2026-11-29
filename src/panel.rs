@@ -1,4 +1,4 @@
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::read::Shown;
 
@@ -33,6 +33,8 @@ pub struct Panel {
     pub lines: Vec<Line>,
     /// The number of lines of the diff scrolled out of the top of the panel.
     pub scroll: usize,
+    /// The number of columns of the diff scrolled out of the left of the panel.
+    pub sideways: usize,
     /// The number of prefix columns of the lines of the current hunk, when inside one.
     hunk_columns: Option<usize>,
 }
@@ -43,9 +45,46 @@ impl Panel {
             row,
             lines: Vec::new(),
             scroll: 0,
+            sideways: 0,
             hunk_columns: None,
         }
     }
+}
+
+/// Scrolls the diff `step` columns right or left, never past the first column or the one that puts the widest line's end at the panel's right edge.
+pub fn scroll_sideways(panel: Panel, right: bool, step: usize, panel_width: usize) -> Panel {
+    let widest = panel.lines.iter().map(|line| line.text.width()).max().unwrap_or(0);
+    if right {
+        return Panel {
+            sideways: panel.sideways.saturating_add(step).min(widest.saturating_sub(panel_width)),
+            ..panel
+        };
+    }
+
+    Panel {
+        sideways: panel.sideways.saturating_sub(step),
+        ..panel
+    }
+}
+
+/// What remains of `text` once its first `columns` display columns are cut off, a cut wide character leaving a blank.
+pub fn from_column(text: &str, columns: usize) -> String {
+    let mut passed = 0;
+    let mut rest = String::new();
+    for character in text.chars() {
+        let width = character.width().unwrap_or(0);
+        if passed >= columns {
+            rest.push(character);
+            continue;
+        }
+
+        passed += width;
+        if passed > columns {
+            rest.push_str(&" ".repeat(passed - columns));
+        }
+    }
+
+    rest
 }
 
 /// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.

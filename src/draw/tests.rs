@@ -2929,3 +2929,47 @@ fn capital_g_does_not_scroll_a_diff_that_fits_in_the_panel() {
 
     assert_eq!(text_from(&buffer, 5, 40), "line 1");
 }
+
+fn alphabet(width: usize) -> String {
+    (0..width).map(|column| char::from(b'a' + u8::try_from(column % 26).unwrap())).collect()
+}
+
+fn wide_panel(width: usize, keys: &str) -> Buffer {
+    draw_inputs(
+        &header_log(),
+        100,
+        14,
+        &[opened("j"), vec![show(&[&alphabet(width)])], typed(keys)].concat(),
+    )
+}
+
+#[test]
+fn l_with_the_panel_open_scrolls_the_diff_four_columns_and_keeps_the_header() {
+    let buffer = wide_panel(70, "l");
+
+    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[4..64]);
+    assert_eq!(text_from(&buffer, 3, 40), "second subject");
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(buffer[(0, 1)].bg, SURFACE0);
+}
+
+#[test]
+fn l_stops_when_the_widest_line_ends_at_the_right_edge_of_the_panel() {
+    let buffer = wide_panel(70, "llllll");
+
+    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[10..70]);
+}
+
+#[test]
+fn h_scrolls_back_and_stops_at_the_first_column() {
+    let buffer = wide_panel(70, "llhhhh");
+
+    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[..60]);
+}
+
+#[test]
+fn l_does_not_scroll_a_diff_narrower_than_the_panel() {
+    let buffer = wide_panel(50, "l");
+
+    assert_eq!(text_from(&buffer, 5, 40), alphabet(50));
+}
