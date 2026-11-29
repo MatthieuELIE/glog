@@ -3,7 +3,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::{
     draw::reveal_offset,
     history::History,
-    panel::Panel,
+    panel::{Panel, receive},
+    read::Shown,
     search::{Search, complete, next_after, previous_before, scan},
 };
 
@@ -224,6 +225,13 @@ pub fn complete_search(session: Session, history: &History) -> Session {
     }
 }
 
+pub fn receive_show(session: Session, event: Shown) -> Session {
+    Session {
+        panel: session.panel.map(|panel| receive(panel, event)),
+        ..session
+    }
+}
+
 pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
     session.notice = None;
 
@@ -242,7 +250,7 @@ pub fn advance(mut session: Session, key: KeyEvent, history: &History, terminal_
     if key.code == KeyCode::Enter {
         return Step::Continue(
             Session {
-                panel: Some(Panel { row: session.view.selected }),
+                panel: Some(Panel::new(session.view.selected)),
                 ..session
             },
             Vec::new(),

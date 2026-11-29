@@ -9,9 +9,9 @@ use ratatui::{
 use crate::{
     draw::{max_offset, render, reveal_offset},
     history::History,
-    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press},
+    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press, receive_show},
     parse::parse,
-    read::Identity,
+    read::{Identity, Shown},
 };
 
 const SEP: &str = "\x1f";
@@ -58,6 +58,7 @@ fn draw_identified(log: &str, width: u16, height: u16, keys: &[(char, KeyModifie
 enum Input {
     Key(KeyEvent),
     Commits(String),
+    Show(Shown),
 }
 
 fn draw_inputs(log: &str, width: u16, height: u16, inputs: &[Input]) -> Buffer {
@@ -109,6 +110,7 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
                 parse(batch).into_iter().for_each(|commit| history.push(commit));
                 session = complete_search(session, &history);
             }
+            Input::Show(event) => session = receive_show(session, event.clone()),
         }
         session = frame_after(session, &history);
     }
@@ -2479,4 +2481,166 @@ fn y_with_the_panel_open_is_a_character_of_the_query_during_the_input() {
 
     assert_eq!(effects_after(&twins_log(), &inputs), Vec::new());
     assert!(last_row(&draw_inputs(&twins_log(), 100, 5, &inputs)).starts_with("/y "));
+}
+
+fn show(lines: &[&str]) -> Input {
+    Input::Show(Shown::Lines(lines.iter().map(|text| (*text).to_string()).collect()))
+}
+
+fn show_done() -> Input {
+    Input::Show(Shown::Done)
+}
+
+fn show_failed(message: &str) -> Input {
+    Input::Show(Shown::Failed(message.to_string()))
+}
+
+fn panel_with(lines: &[&str]) -> Buffer {
+    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(lines)]].concat())
+}
+
+#[test]
+fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
+    let buffer = panel_with(&[
+        "body text",
+        "",
+        "---",
+        " f.txt | 1 +",
+        "",
+        "diff --git a/f.txt b/f.txt",
+        "@@ -0,0 +1 @@",
+        "+one",
+    ]);
+
+    assert_eq!(text_from(&buffer, 3, 40), "second subject");
+    assert_eq!(text_from(&buffer, 4, 40), "");
+    assert_eq!(text_from(&buffer, 5, 40), "body text");
+    assert_eq!(text_from(&buffer, 7, 40), "---");
+    assert_eq!(text_from(&buffer, 8, 40), " f.txt | 1 +");
+    assert_eq!(text_from(&buffer, 10, 40), "diff --git a/f.txt b/f.txt");
+    assert_eq!(text_from(&buffer, 12, 40), "+one");
+}
+
+#[test]
+fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context_subtext_on_the_panel_background() {
+    let buffer = panel_with(&[
+        "diff --git a/f b/f",
+        "index 1..2 100644",
+        "--- a/f",
+        "+++ b/f",
+        "@@ -1,2 +1,2 @@",
+        " same",
+        "-old",
+        "+new",
+    ]);
+
+    assert_eq!(buffer[(40, 5)].fg, TEXT);
+    assert!(buffer[(40, 5)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buffer[(40, 6)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 8)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 9)].fg, BLUE);
+    assert_eq!(buffer[(40, 10)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 11)].fg, RED);
+    assert_eq!(buffer[(40, 12)].fg, GREEN);
+    for y in 5..=12 {
+        assert_eq!(buffer[(40, y)].bg, MANTLE, "{y}");
+    }
+}
+
+#[test]
+fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
+    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
+
+    assert_eq!(buffer[(40, 7)].fg, RED);
+    assert_eq!(buffer[(40, 8)].fg, GREEN);
+}
+
+#[test]
+fn a_second_file_header_is_bold_text_and_its_own_header_lines_are_context() {
+    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "+x", "diff --git a/g b/g", "--- a/g"]);
+
+    assert_eq!(buffer[(40, 8)].fg, TEXT);
+    assert!(buffer[(40, 8)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buffer[(40, 9)].fg, SUBTEXT);
+}
+
+#[test]
+fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
+    let buffer = panel_with(&[
+        "diff --cc f",
+        "@@@ -1,1 -1,1 +1,1 @@@",
+        " +added by one",
+        "+ added by two",
+        "- removed",
+        " -removed too",
+        "  same",
+    ]);
+
+    assert_eq!(buffer[(40, 6)].fg, BLUE);
+    assert_eq!(buffer[(40, 7)].fg, GREEN);
+    assert_eq!(buffer[(40, 8)].fg, GREEN);
+    assert_eq!(buffer[(40, 9)].fg, RED);
+    assert_eq!(buffer[(40, 10)].fg, RED);
+    assert_eq!(buffer[(40, 11)].fg, SUBTEXT);
+}
+
+#[test]
+fn a_line_wider_than_the_panel_is_cut_without_wrapping() {
+    let long = format!("+{}", "x".repeat(80));
+    let buffer = panel_with(&["diff --git a/f b/f", "@@ -0,0 +1 @@", &long, "+next"]);
+
+    assert_eq!(text_from(&buffer, 7, 40), format!("+{}", "x".repeat(59)));
+    assert_eq!(text_from(&buffer, 8, 40), "+next");
+}
+
+#[test]
+fn a_tab_fills_the_cells_up_to_the_next_multiple_of_four() {
+    let buffer = panel_with(&["+\tx", "+ab\tx", "+abcd\tx", "\u{e9}\tx"]);
+
+    assert_eq!(text_from(&buffer, 5, 40), "+   x");
+    assert_eq!(text_from(&buffer, 6, 40), "+ab x");
+    assert_eq!(text_from(&buffer, 7, 40), "+abcd   x");
+    assert_eq!(text_from(&buffer, 8, 40), "\u{e9}   x");
+}
+
+#[test]
+fn lines_arriving_in_several_batches_are_appended_in_order() {
+    let inputs = [opened("j"), vec![show(&["first"]), show(&["second", "third"]), show_done()]].concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+
+    assert_eq!(text_from(&buffer, 5, 40), "first");
+    assert_eq!(text_from(&buffer, 6, 40), "second");
+    assert_eq!(text_from(&buffer, 7, 40), "third");
+}
+
+#[test]
+fn a_failure_of_git_show_is_written_in_red_under_the_header_that_stays() {
+    let inputs = [opened("j"), vec![show_failed("fatal: bad object abc\nsecond line")]].concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+
+    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 3, 40), "second subject");
+    assert_eq!(text_from(&buffer, 5, 40), "fatal: bad object abc");
+    assert_eq!(text_from(&buffer, 6, 40), "second line");
+    assert_eq!(buffer[(40, 5)].fg, RED);
+    assert_eq!(buffer[(40, 6)].fg, RED);
+}
+
+#[test]
+fn lines_past_the_bottom_of_the_panel_are_not_drawn() {
+    let buffer = draw_inputs(&header_log(), 100, 7, &[opened("j"), vec![show(&["a", "b", "c", "d"])]].concat());
+
+    assert_eq!(text_from(&buffer, 5, 40), "a");
+    assert_eq!(text_from(&buffer, 6, 40), "b");
+}
+
+#[test]
+fn lines_received_with_no_panel_open_change_nothing() {
+    let without = draw_inputs(&header_log(), 100, 5, &typed("j"));
+    let with = draw_inputs(&header_log(), 100, 5, &[typed("j"), vec![show(&["a"])]].concat());
+
+    assert_eq!(with, without);
 }
