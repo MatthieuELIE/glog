@@ -188,8 +188,8 @@ struct Cli {
     revisions: Vec<String>,
 
     /// Show the commits of a branch that its remote default branch does not have
-    #[arg(long, value_name = "HEAD")]
-    stack: Option<String>,
+    #[arg(long, value_name = "HEAD", num_args = 0..=1)]
+    stack: Option<Option<String>>,
 }
 
 fn empty_filter_message(filter: &str) -> String {
@@ -202,14 +202,14 @@ fn empty_filter_message(filter: &str) -> String {
 
 fn launch_revisions(cli: &Cli) -> Result<Vec<String>, String> {
     match &cli.stack {
-        Some(head) => stack_revisions(Path::new("."), head),
+        Some(head) => stack_revisions(Path::new("."), head.as_deref().unwrap_or("HEAD")),
         None => Ok(cli.revisions.clone()),
     }
 }
 
-fn filter_text(cli: &Cli) -> String {
+fn filter_text(cli: &Cli, branch: &str) -> String {
     match &cli.stack {
-        Some(head) => format!("stack {head}"),
+        Some(head) => format!("stack {}", head.as_deref().unwrap_or(branch)),
         None => cli.revisions.join(" "),
     }
 }
@@ -235,7 +235,7 @@ fn main() -> ExitCode {
 
     let identity = match identity(Path::new(".")) {
         Ok(identity) => Identity {
-            filter: filter_text(&cli),
+            filter: filter_text(&cli, &identity.branch),
             ..identity
         },
         Err(message) => {
