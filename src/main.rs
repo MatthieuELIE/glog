@@ -187,7 +187,7 @@ struct Cli {
     #[arg(conflicts_with = "stack")]
     revisions: Vec<String>,
 
-    /// Show the commits of a branch that its remote default branch does not have
+    /// Show the commits of a branch that its remote default branch does not have, like `--stack feature`, or of HEAD with no value
     #[arg(long, value_name = "HEAD", num_args = 0..=1)]
     stack: Option<Option<String>>,
 }

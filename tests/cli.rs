@@ -118,6 +118,19 @@ fn help_flags_print_usage_description_and_keys_on_stdout() {
 }
 
 #[test]
+fn help_describes_stack_with_and_without_a_value() {
+    let output = run_outside_a_repository(&["--help"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(stdout.contains("--stack [<HEAD>]"), "{stdout}");
+    assert!(
+        stdout
+            .contains("Show the commits of a branch that its remote default branch does not have, like `--stack feature`, or of HEAD with no value"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn help_describes_the_positional_revisions() {
     let output = run_outside_a_repository(&["--help"]);
     let stdout = String::from_utf8_lossy(&output.stdout);

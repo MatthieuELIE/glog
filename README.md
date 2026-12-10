@@ -57,6 +57,15 @@ glog feature ^main
 glog main..feature
 ```
 
+To review a branch, `--stack` shows its Stack: the commits of the branch that the remote default branch, the one `origin/HEAD` points to, does not have. With a value it is that branch, without one it is HEAD:
+
+```sh
+glog --stack feature
+glog --stack
+```
+
+The status line then reads `stack` followed by the branch, or by the short hash of a detached HEAD. `--stack` cannot be combined with revisions, and a repository without `origin/HEAD` makes it exit with the message of `git`. A Stack that keeps no commit, like the one of the default branch itself, makes `glog` exit with `glog: no commits match stack <head>`.
+
 Without a revision, `glog` shows the whole history. A revision `git` does not know, or a filter that keeps no commit, makes `glog` exit with a message before the screen opens.
 
 The bottom of a filter leaves an open line: the lane of a kept commit whose parent is left out stays open down to the last row, to show that the history goes on below. The position, `g`, `G` and the search only cover the kept commits.
