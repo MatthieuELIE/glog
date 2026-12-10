@@ -3096,3 +3096,16 @@ fn submitting_a_search_with_the_panel_open_moves_the_panel_to_the_first_match() 
         vec![Effect::Show(shown_hash("e")), Effect::StopShow, Effect::Show(shown_hash("d"))]
     );
 }
+
+#[test]
+fn keeps_the_lane_of_a_commit_whose_parent_is_not_in_the_log_open_to_the_last_row() {
+    let log = [
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "b"),
+        line("ccccccc", "ddddddd", "", "1913600", "Ann", "c"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 4);
+
+    assert_eq!(graph(&buffer, 1, 3), "│ ●");
+}
