@@ -236,6 +236,32 @@ fn a_stack_that_keeps_no_commit_fails_naming_its_head() {
 }
 
 #[test]
+fn a_stack_without_a_head_names_the_checked_out_branch() {
+    let dir = repository_with_a_remote_default_branch();
+
+    let output = run_in(&dir, &["--stack"]);
+
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "glog: no commits match stack main\n");
+}
+
+#[test]
+fn a_stack_without_a_head_names_the_short_hash_of_a_detached_head() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "--detach"]);
+    let hash = Command::new("git")
+        .current_dir(dir.path())
+        .args(["rev-parse", "--short=7", "HEAD"])
+        .output()
+        .unwrap();
+    let hash = String::from_utf8(hash.stdout).unwrap();
+
+    let output = run_in(&dir, &["--stack"]);
+
+    assert_eq!(String::from_utf8_lossy(&output.stderr), format!("glog: no commits match stack {hash}"));
+}
+
+#[test]
 fn a_stack_without_a_remote_default_branch_fails_with_gits_message() {
     let dir = two_branch_repository();
 
