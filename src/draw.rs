@@ -273,23 +273,40 @@ fn branch_width(identity: &Identity) -> usize {
     pill_label(&identity.branch).width() + STATUS_SEPARATOR.width()
 }
 
+fn filter_width(identity: &Identity) -> usize {
+    if identity.filter.is_empty() {
+        return 0;
+    }
+
+    identity.filter.width() + STATUS_SEPARATOR.width()
+}
+
 fn pill_label(name: &str) -> String {
     format!(" {name} ")
 }
 
-fn shown_parts(identity: &Identity, tail_width: usize, width: usize) -> (bool, bool) {
-    if repo_width(identity) + branch_width(identity) + tail_width <= width {
-        return (true, true);
+fn shown_parts(identity: &Identity, tail_width: usize, width: usize) -> (bool, bool, bool) {
+    let branch = branch_width(identity);
+    let filter = filter_width(identity);
+    if repo_width(identity) + filter + branch + tail_width <= width {
+        return (true, true, true);
+    }
+    if filter + branch + tail_width <= width {
+        return (false, true, true);
     }
 
-    (false, branch_width(identity) + tail_width <= width)
+    (false, false, branch + tail_width <= width)
 }
 
 fn identity_spans(identity: &Identity, width: usize, tail_width: usize) -> Vec<Span<'static>> {
-    let (show_repo, show_branch) = shown_parts(identity, tail_width, width);
+    let (show_repo, show_filter, show_branch) = shown_parts(identity, tail_width, width);
     let mut spans = Vec::new();
     if show_repo && repo_width(identity) > 0 {
         spans.push(Span::styled(identity.name.clone(), Style::new().fg(SUBTEXT)));
+        spans.push(Span::raw(STATUS_SEPARATOR));
+    }
+    if show_filter && filter_width(identity) > 0 {
+        spans.push(Span::styled(identity.filter.clone(), Style::new().fg(SUBTEXT)));
         spans.push(Span::raw(STATUS_SEPARATOR));
     }
     if show_branch && branch_width(identity) > 0 {
