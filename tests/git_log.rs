@@ -455,6 +455,22 @@ fn the_stack_of_a_branch_started_from_another_shows_the_commits_of_that_one_too(
 }
 
 #[test]
+fn the_stack_of_head_is_the_stack_of_the_checked_out_branch() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "feature"]);
+
+    assert_eq!(stack_subjects(dir.path(), "HEAD"), ["f2", "f1"]);
+}
+
+#[test]
+fn the_stack_of_head_takes_a_detached_head_as_its_head() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "--detach", "feature~1"]);
+
+    assert_eq!(stack_subjects(dir.path(), "HEAD"), ["f1"]);
+}
+
+#[test]
 fn the_stack_of_a_repository_without_a_remote_default_branch_fails_with_gits_message() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
