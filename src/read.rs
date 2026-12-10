@@ -243,6 +243,16 @@ fn log_args(revisions: &[String]) -> Vec<&str> {
     args
 }
 
+fn stack_of(head: &str, remote_default: &str) -> Vec<String> {
+    vec![head.to_string(), format!("^{remote_default}")]
+}
+
+pub fn stack_revisions(dir: &Path, head: &str) -> Result<Vec<String>, String> {
+    let remote_default = git_line(dir, &["symbolic-ref", "refs/remotes/origin/HEAD"])?;
+
+    Ok(stack_of(head, &remote_default))
+}
+
 pub fn start(dir: &Path, revisions: &[String]) -> Result<Reader, String> {
     let (child, stdout, stderr) = spawn_git(dir, &log_args(revisions))?;
     let child = Arc::new(Mutex::new(child));

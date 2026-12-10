@@ -122,7 +122,7 @@ fn help_describes_the_positional_revisions() {
     let output = run_outside_a_repository(&["--help"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
 
-    assert!(stdout.contains("Usage: glog [REVISIONS]..."), "{stdout}");
+    assert!(stdout.contains("Usage: glog [OPTIONS] [REVISIONS]..."), "{stdout}");
     assert!(
         stdout.contains("Show only the commits these git revisions keep, like `feature ^main` or `main..feature`"),
         "{stdout}"
@@ -205,4 +205,42 @@ fn a_repository_without_commit_keeps_its_own_message_with_a_filter() {
 
     assert!(!output.status.success());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("no commits match"));
+}
+
+fn repository_with_a_remote_default_branch() -> TempDir {
+    let dir = two_branch_repository();
+    dir.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    dir.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+
+    dir
+}
+
+#[test]
+fn a_stack_with_a_positional_revision_fails_with_code_2_and_a_usage_message() {
+    let dir = repository_with_a_remote_default_branch();
+
+    let output = run_in(&dir, &["--stack", "feature", "main"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Usage: glog"));
+}
+
+#[test]
+fn a_stack_that_keeps_no_commit_fails_naming_its_head() {
+    let dir = repository_with_a_remote_default_branch();
+
+    let output = run_in(&dir, &["--stack", "main"]);
+
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "glog: no commits match stack main\n");
+}
+
+#[test]
+fn a_stack_without_a_remote_default_branch_fails_with_gits_message() {
+    let dir = two_branch_repository();
+
+    let output = run_in(&dir, &["--stack", "feature"]);
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("origin/HEAD"));
 }

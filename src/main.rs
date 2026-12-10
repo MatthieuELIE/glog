@@ -12,7 +12,7 @@ use glog::{
     draw::{max_offset, render},
     history::History,
     nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit, list_height, receive_show, tick},
-    read::{Identity, Loaded, Reader, Shown, identity, start, start_show},
+    read::{Identity, Loaded, Reader, Shown, identity, stack_revisions, start, start_show},
 };
 use ratatui::{
     DefaultTerminal,
@@ -184,21 +184,48 @@ fn first_event(reader: &Reader) -> Loaded {
 )]
 struct Cli {
     /// Show only the commits these git revisions keep, like `feature ^main` or `main..feature`
+    #[arg(conflicts_with = "stack")]
     revisions: Vec<String>,
+
+    /// Show the commits of a branch that its remote default branch does not have
+    #[arg(long, value_name = "HEAD")]
+    stack: Option<String>,
 }
 
-fn empty_filter_message(revisions: &[String]) -> String {
-    if revisions.is_empty() {
+fn empty_filter_message(filter: &str) -> String {
+    if filter.is_empty() {
         return "glog: no commits yet".to_string();
     }
 
-    format!("glog: no commits match {}", revisions.join(" "))
+    format!("glog: no commits match {filter}")
+}
+
+fn launch_revisions(cli: &Cli) -> Result<Vec<String>, String> {
+    match &cli.stack {
+        Some(head) => stack_revisions(Path::new("."), head),
+        None => Ok(cli.revisions.clone()),
+    }
+}
+
+fn filter_text(cli: &Cli) -> String {
+    match &cli.stack {
+        Some(head) => format!("stack {head}"),
+        None => cli.revisions.join(" "),
+    }
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    let reader = match start(Path::new("."), &cli.revisions) {
+    let revisions = match launch_revisions(&cli) {
+        Ok(revisions) => revisions,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let reader = match start(Path::new("."), &revisions) {
         Ok(reader) => reader,
         Err(message) => {
             eprintln!("{message}");
@@ -208,7 +235,7 @@ fn main() -> ExitCode {
 
     let identity = match identity(Path::new(".")) {
         Ok(identity) => Identity {
-            filter: cli.revisions.join(" "),
+            filter: filter_text(&cli),
             ..identity
         },
         Err(message) => {
@@ -222,7 +249,7 @@ fn main() -> ExitCode {
     match first_event(&reader) {
         Loaded::Commits(commits) => commits.into_iter().for_each(|commit| history.push(commit)),
         Loaded::Done => {
-            eprintln!("{}", empty_filter_message(&cli.revisions));
+            eprintln!("{}", empty_filter_message(&identity.filter));
             return ExitCode::FAILURE;
         }
         Loaded::Failed(message) => {
