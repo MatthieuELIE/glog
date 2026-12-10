@@ -9,7 +9,12 @@ use glog::{
 use std::path::Path;
 
 fn events(dir: &Path) -> Vec<Loaded> {
-    let reader = start(dir).unwrap();
+    events_of(dir, &[])
+}
+
+fn events_of(dir: &Path, revisions: &[&str]) -> Vec<Loaded> {
+    let revisions: Vec<String> = revisions.iter().map(|revision| revision.to_string()).collect();
+    let reader = start(dir, &revisions).unwrap();
 
     reader.events.iter().collect()
 }
@@ -197,7 +202,7 @@ fn reads_the_commits_after_the_first_batch_in_batches_of_4096() {
 fn reading_outside_a_repository_starts_with_gits_message() {
     let dir = TempDir::new();
 
-    let first = start(dir.path()).unwrap().events.recv().unwrap();
+    let first = start(dir.path(), &[]).unwrap().events.recv().unwrap();
 
     let Loaded::Failed(message) = first else {
         panic!("expected Failed");
@@ -210,7 +215,7 @@ fn stopping_the_reader_closes_the_channel_without_done() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
     dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
-    let reader = start(dir.path()).unwrap();
+    let reader = start(dir.path(), &[]).unwrap();
 
     reader.stop();
     let rest: Vec<_> = reader.events.iter().collect();
@@ -309,4 +314,83 @@ fn reading_the_identity_outside_a_repository_gives_gits_message() {
     let message = identity(dir.path()).unwrap_err();
 
     assert!(message.contains("not a git repository"));
+}
+
+fn filter_repository() -> TempDir {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "on main"]);
+    dir.git(&["switch", "-q", "-c", "feature"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "feature one"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "feature two"]);
+    dir.git(&["tag", "v1"]);
+    dir.git(&["branch", "other"]);
+    dir.git(&["switch", "-q", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "main again"]);
+
+    dir
+}
+
+fn commits_of(events: Vec<Loaded>) -> Vec<Commit> {
+    events
+        .into_iter()
+        .flat_map(|event| match event {
+            Loaded::Commits(commits) => commits,
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+fn subjects_of(dir: &Path, revisions: &[&str]) -> Vec<String> {
+    commits_of(events_of(dir, revisions)).into_iter().map(|commit| commit.subject).collect()
+}
+
+#[test]
+fn revisions_keep_only_the_commits_they_select() {
+    let dir = filter_repository();
+
+    assert_eq!(subjects_of(dir.path(), &["feature", "^main"]), ["feature two", "feature one"]);
+    assert_eq!(subjects_of(dir.path(), &["main..feature"]), ["feature two", "feature one"]);
+}
+
+#[test]
+fn no_revision_reads_every_commit() {
+    let dir = filter_repository();
+
+    assert_eq!(subjects_of(dir.path(), &[]).len(), 4);
+}
+
+#[test]
+fn a_kept_commit_shows_the_badges_of_refs_that_were_not_chosen() {
+    let dir = filter_repository();
+
+    let commits = commits_of(events_of(dir.path(), &["main..feature"]));
+    let mut found = badges(&commits[0]);
+    found.sort_by_key(|(_, name)| *name);
+
+    assert_eq!(found, [(RefKind::Local, "feature"), (RefKind::Local, "other"), (RefKind::Tag, "v1")]);
+}
+
+#[test]
+fn an_unknown_revision_fails_with_gits_message() {
+    let dir = filter_repository();
+
+    let events = events_of(dir.path(), &["nosuchref"]);
+
+    let Some(Loaded::Failed(message)) = events.last() else {
+        panic!("expected Failed");
+    };
+    assert!(message.contains("nosuchref"), "{message}");
+}
+
+#[test]
+fn a_revision_shaped_like_an_option_writes_no_file() {
+    let dir = filter_repository();
+    let target = dir.path().join("written");
+    let option = format!("--output={}", target.display());
+
+    let events = events_of(dir.path(), &[&option]);
+
+    assert!(!target.exists());
+    assert!(matches!(events.last(), Some(Loaded::Failed(_))));
 }

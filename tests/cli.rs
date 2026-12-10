@@ -117,6 +117,18 @@ fn help_flags_print_usage_description_and_keys_on_stdout() {
     }
 }
 
+#[test]
+fn help_describes_the_positional_revisions() {
+    let output = run_outside_a_repository(&["--help"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(stdout.contains("Usage: glog [REVISIONS]..."), "{stdout}");
+    assert!(
+        stdout.contains("Show only the commits these git revisions keep, like `feature ^main` or `main..feature`"),
+        "{stdout}"
+    );
+}
+
 fn readme_keys(readme: &str) -> Vec<String> {
     readme
         .lines()
@@ -143,4 +155,54 @@ fn the_readme_key_table_lists_the_keys_of_the_help_in_the_same_order() {
 
     assert!(!help_keys(&help).is_empty(), "{help}");
     assert_eq!(readme_keys(&readme), help_keys(&help));
+}
+
+fn run_in(dir: &TempDir, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_glog"))
+        .current_dir(dir.path())
+        .env_remove("GIT_DIR")
+        .stdin(std::process::Stdio::null())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn two_branch_repository() -> TempDir {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    dir.git(&["branch", "feature"]);
+
+    dir
+}
+
+#[test]
+fn a_filter_that_keeps_no_commit_fails_naming_its_revisions() {
+    let dir = two_branch_repository();
+
+    let output = run_in(&dir, &["feature", "^main"]);
+
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "glog: no commits match feature ^main\n");
+}
+
+#[test]
+fn an_unknown_revision_fails_with_gits_message_on_stderr() {
+    let dir = two_branch_repository();
+
+    let output = run_in(&dir, &["nosuchref"]);
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("nosuchref"));
+}
+
+#[test]
+fn a_repository_without_commit_keeps_its_own_message_with_a_filter() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q"]);
+
+    let output = run_in(&dir, &["HEAD"]);
+
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("no commits match"));
 }

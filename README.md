@@ -48,6 +48,19 @@ The search looks at the subject, the author, the hash and the ref names of each 
 
 `glog --help` prints the same keys, and `glog --version` the installed version.
 
+## Showing part of the history
+
+Give `glog` git revisions to show only the commits they keep, with all their badges:
+
+```sh
+glog feature ^main
+glog main..feature
+```
+
+Without a revision, `glog` shows the whole history. A revision `git` does not know, or a filter that keeps no commit, makes `glog` exit with a message before the screen opens.
+
+The bottom of a filter leaves an open line: the lane of a kept commit whose parent is left out stays open down to the last row, to show that the history goes on below. The position, `g`, `G` and the search only cover the kept commits.
+
 ## Reading the graph
 
 - `●` is a commit and `○` is HEAD.

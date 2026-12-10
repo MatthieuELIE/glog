@@ -182,12 +182,23 @@ fn first_event(reader: &Reader) -> Loaded {
     about = "A coloured git log graph for the terminal that never changes the repository",
     after_help = "Keys:\n  j       Move the selection down, or scroll the diff down with the panel open\n  k       Move the selection up, or scroll the diff up with the panel open\n  h       Scroll the graph left, or the diff left with the panel open\n  l       Scroll the graph right, or the diff right with the panel open\n  g       Select the first commit, or scroll to the top of the diff\n  G       Select the last loaded commit, or scroll to the bottom of the diff\n  Ctrl+d  Move the selection down half a page, or scroll the diff down half a page\n  Ctrl+u  Move the selection up half a page, or scroll the diff up half a page\n  /       Search for a commit\n  n       Select the next match\n  N       Select the previous match\n  Enter   Open the detail panel on the selected commit, or close it\n  J       Move the selection down with the panel open\n  K       Move the selection up with the panel open\n  y       Copy the hash of the selected commit\n  Esc     Close the input or the panel, or clear the search\n  q       Quit\n  Ctrl+C  Quit"
 )]
-struct Cli {}
+struct Cli {
+    /// Show only the commits these git revisions keep, like `feature ^main` or `main..feature`
+    revisions: Vec<String>,
+}
+
+fn empty_filter_message(revisions: &[String]) -> String {
+    if revisions.is_empty() {
+        return "glog: no commits yet".to_string();
+    }
+
+    format!("glog: no commits match {}", revisions.join(" "))
+}
 
 fn main() -> ExitCode {
-    Cli::parse();
+    let cli = Cli::parse();
 
-    let reader = match start(Path::new(".")) {
+    let reader = match start(Path::new("."), &cli.revisions) {
         Ok(reader) => reader,
         Err(message) => {
             eprintln!("{message}");
@@ -208,7 +219,7 @@ fn main() -> ExitCode {
     match first_event(&reader) {
         Loaded::Commits(commits) => commits.into_iter().for_each(|commit| history.push(commit)),
         Loaded::Done => {
-            eprintln!("glog: no commits yet");
+            eprintln!("{}", empty_filter_message(&cli.revisions));
             return ExitCode::FAILURE;
         }
         Loaded::Failed(message) => {
