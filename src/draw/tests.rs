@@ -1191,6 +1191,14 @@ fn glog_main() -> Identity {
     Identity {
         name: "glog".to_string(),
         branch: "main".to_string(),
+        ..Identity::default()
+    }
+}
+
+fn glog_filtered() -> Identity {
+    Identity {
+        filter: "feature ^main".to_string(),
+        ..glog_main()
     }
 }
 
@@ -1225,6 +1233,7 @@ fn shows_a_detached_hash_where_the_branch_goes() {
     let detached = Identity {
         name: "glog".to_string(),
         branch: "abc1234".to_string(),
+        ..Identity::default()
     };
 
     let buffer = draw_identified_loading(60, &Loading::Reading, &detached);
@@ -1240,6 +1249,47 @@ fn drops_the_repository_whole_then_the_branch_whole_on_a_narrow_terminal() {
     assert_eq!(
         last_row(&draw_identified_loading(16, &Loading::Done, &identity)),
         format!("{}  main   1/3", " ".repeat(4))
+    );
+    assert_eq!(last_row(&draw_identified_loading(11, &Loading::Done, &identity)), " main   1/3");
+    assert_eq!(
+        last_row(&draw_identified_loading(10, &Loading::Done, &identity)),
+        format!("{}1/3", " ".repeat(7))
+    );
+    assert_eq!(last_row(&draw_identified_loading(3, &Loading::Done, &identity)), "1/3");
+}
+
+#[test]
+fn shows_the_filter_between_the_repository_and_the_branch() {
+    let buffer = draw_identified_loading(60, &Loading::Done, &glog_filtered());
+
+    assert_eq!(last_row(&buffer), format!("{}glog  feature ^main   main   1/3", " ".repeat(28)));
+    assert_eq!(buffer[(28, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(34, 4)].fg, SUBTEXT_COLOR);
+}
+
+#[test]
+fn leaves_the_status_line_as_it_was_without_a_filter() {
+    let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
+
+    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3", " ".repeat(43)));
+}
+
+#[test]
+fn drops_the_repository_then_the_filter_then_the_branch_on_a_narrow_terminal() {
+    let identity = glog_filtered();
+
+    assert!(last_row(&draw_identified_loading(32, &Loading::Done, &identity)).starts_with("glog  feature ^main   main   1/3"));
+    assert_eq!(
+        last_row(&draw_identified_loading(31, &Loading::Done, &identity)),
+        "     feature ^main   main   1/3"
+    );
+    assert_eq!(
+        last_row(&draw_identified_loading(26, &Loading::Done, &identity)),
+        "feature ^main   main   1/3"
+    );
+    assert_eq!(
+        last_row(&draw_identified_loading(25, &Loading::Done, &identity)),
+        format!("{} main   1/3", " ".repeat(14))
     );
     assert_eq!(last_row(&draw_identified_loading(11, &Loading::Done, &identity)), " main   1/3");
     assert_eq!(
