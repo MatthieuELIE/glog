@@ -229,8 +229,20 @@ fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStde
     Ok((child, stdout, stderr))
 }
 
-pub fn start(dir: &Path) -> Result<Reader, String> {
-    let (child, stdout, stderr) = spawn_git(dir, &["log", "--all", "--topo-order", "--decorate=full", LOG_FORMAT])?;
+fn log_args(revisions: &[String]) -> Vec<&str> {
+    let mut args = vec!["log", "--topo-order", "--decorate=full", LOG_FORMAT];
+    if revisions.is_empty() {
+        args.push("--all");
+    } else {
+        args.push("--end-of-options");
+        args.extend(revisions.iter().map(String::as_str));
+    }
+
+    args
+}
+
+pub fn start(dir: &Path, revisions: &[String]) -> Result<Reader, String> {
+    let (child, stdout, stderr) = spawn_git(dir, &log_args(revisions))?;
     let child = Arc::new(Mutex::new(child));
     let stopped = Arc::new(AtomicBool::new(false));
     let (sender, events) = channel();
