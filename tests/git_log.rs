@@ -4,7 +4,7 @@ use common::TempDir;
 use glog::{
     history::History,
     parse::{Commit, RefKind},
-    read::{Identity, Loaded, identity, start},
+    read::{Identity, Loaded, identity, stack_revisions, start},
 };
 use std::path::Path;
 
@@ -393,4 +393,90 @@ fn a_revision_shaped_like_an_option_writes_no_file() {
 
     assert!(!target.exists());
     assert!(matches!(events.last(), Some(Loaded::Failed(_))));
+}
+
+fn stack_subjects(dir: &Path, head: &str) -> Vec<String> {
+    let revisions = stack_revisions(dir, head).unwrap();
+    let reader = start(dir, &revisions).unwrap();
+
+    reader
+        .events
+        .iter()
+        .flat_map(|event| match event {
+            Loaded::Commits(commits) => commits,
+            _ => Vec::new(),
+        })
+        .map(|commit| commit.subject)
+        .collect()
+}
+
+fn commit(dir: &TempDir, subject: &str) {
+    dir.git(&["commit", "-q", "--allow-empty", "-m", subject]);
+}
+
+fn repository_with_a_remote_default_branch() -> TempDir {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    commit(&dir, "m1");
+    commit(&dir, "m2");
+    dir.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    dir.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    dir.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    dir.git(&["switch", "-q", "-c", "feature", "origin/main"]);
+    commit(&dir, "f1");
+    commit(&dir, "f2");
+    dir.git(&["switch", "-q", "main"]);
+
+    dir
+}
+
+#[test]
+fn the_stack_of_a_head_keeps_its_commits_and_none_of_the_remote_default_branch() {
+    let dir = repository_with_a_remote_default_branch();
+
+    assert_eq!(stack_subjects(dir.path(), "feature"), ["f2", "f1"]);
+}
+
+#[test]
+fn the_stack_excludes_the_remote_ref_and_not_a_local_branch_that_lags_behind_it() {
+    let dir = repository_with_a_remote_default_branch();
+
+    assert!(!stack_subjects(dir.path(), "feature").contains(&"m2".to_string()));
+}
+
+#[test]
+fn the_stack_of_a_branch_started_from_another_shows_the_commits_of_that_one_too() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "feature"]);
+    dir.git(&["switch", "-q", "-c", "b"]);
+    commit(&dir, "b1");
+
+    assert_eq!(stack_subjects(dir.path(), "b"), ["b1", "f2", "f1"]);
+}
+
+#[test]
+fn the_stack_of_head_is_the_stack_of_the_checked_out_branch() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "feature"]);
+
+    assert_eq!(stack_subjects(dir.path(), "HEAD"), ["f2", "f1"]);
+}
+
+#[test]
+fn the_stack_of_head_takes_a_detached_head_as_its_head() {
+    let dir = repository_with_a_remote_default_branch();
+    dir.git(&["switch", "-q", "--detach", "feature~1"]);
+
+    assert_eq!(stack_subjects(dir.path(), "HEAD"), ["f1"]);
+}
+
+#[test]
+fn the_stack_of_a_repository_without_a_remote_default_branch_fails_with_gits_message() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    commit(&dir, "m1");
+
+    let message = stack_revisions(dir.path(), "feature").unwrap_err();
+
+    assert!(message.contains("refs/remotes/origin/HEAD"), "{message}");
 }

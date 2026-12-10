@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Enter` opens a detail panel on the selected commit, and `Enter` or `Esc` closes it. With the panel open, `j`, `k`, `h`, `l`, `g`, `G`, `Ctrl+d` and `Ctrl+u` scroll its diff, and `J` and `K` move the selection.
 - `y` copies the hash of the selected commit to the clipboard.
 - A Ref filter: `glog feature ^main` or `glog main..feature` shows only the commits those git revisions keep, with all their badges. `glog --help` and the README describe it.
+- `glog --stack feature` shows the Stack of `feature`, its commits minus those of the remote default branch, and `glog --stack` alone the Stack of the branch of HEAD. The status line reads `stack` followed by its head. `glog --help` and the README describe it.
 
 ## [0.1.4] - 2026-11-17
 
