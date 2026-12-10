@@ -117,6 +117,18 @@ fn help_flags_print_usage_description_and_keys_on_stdout() {
     }
 }
 
+#[test]
+fn help_describes_the_positional_revisions() {
+    let output = run_outside_a_repository(&["--help"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(stdout.contains("Usage: glog [REVISIONS]..."), "{stdout}");
+    assert!(
+        stdout.contains("Show only the commits these git revisions keep, like `feature ^main` or `main..feature`"),
+        "{stdout}"
+    );
+}
+
 fn readme_keys(readme: &str) -> Vec<String> {
     readme
         .lines()
