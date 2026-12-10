@@ -169,6 +169,7 @@ fn shown(result: Result<(), String>) -> Shown {
 pub struct Identity {
     pub name: String,
     pub branch: String,
+    pub filter: String,
 }
 
 fn repo_name(common_dir: &Path) -> String {
@@ -210,6 +211,7 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
     Ok(Identity {
         name: repo_name(Path::new(&common_dir)),
         branch,
+        filter: String::new(),
     })
 }
 

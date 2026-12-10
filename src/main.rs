@@ -207,7 +207,10 @@ fn main() -> ExitCode {
     };
 
     let identity = match identity(Path::new(".")) {
-        Ok(identity) => identity,
+        Ok(identity) => Identity {
+            filter: cli.revisions.join(" "),
+            ..identity
+        },
         Err(message) => {
             reader.stop();
             eprintln!("{message}");
