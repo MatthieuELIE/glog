@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Enter` opens a detail panel on the selected commit, and `Enter` or `Esc` closes it. With the panel open, `j`, `k`, `h`, `l`, `g`, `G`, `Ctrl+d` and `Ctrl+u` scroll its diff, and `J` and `K` move the selection.
 - `y` copies the hash of the selected commit to the clipboard.
+- Each release carries a binary for macOS on Apple Silicon, which `brew install matthieuelie/tap/glog` installs.
 
 ## [0.1.4] - 2026-11-17
 
