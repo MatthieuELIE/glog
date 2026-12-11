@@ -6,6 +6,14 @@ A coloured git log graph for the terminal that never changes the repository: eve
 
 ## Install
 
+On a Mac with Apple Silicon, through [Homebrew](https://brew.sh):
+
+```sh
+brew install matthieuelie/tap/glog
+```
+
+Keep the full name: a plain `brew install glog` installs Google's logging library. Elsewhere, build it with Rust:
+
 ```sh
 cargo install --locked --git https://github.com/MatthieuELIE/glog --tag v0.1.4
 ```
