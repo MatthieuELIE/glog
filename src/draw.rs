@@ -319,18 +319,6 @@ fn identity_spans(identity: &Identity, width: usize, tail_width: usize) -> Vec<S
 }
 
 fn status_line(identity: &Identity, rank: usize, total: usize, loading: &Loading, width: usize, reserved: usize) -> Line<'static> {
-    if let Loading::Failed(message) = loading {
-        let first_line = message.lines().next().unwrap_or_default();
-        let mut spans = identity_spans(identity, width, first_line.width() + reserved);
-        let room = width.saturating_sub(spans.iter().map(Span::width).sum::<usize>() + reserved);
-        spans.push(Span::styled(truncate(first_line, room), Style::new().fg(RED)));
-        if reserved > 0 {
-            return Line::from(spans).right_aligned();
-        }
-
-        return Line::from(spans);
-    }
-
     let mut position = format!("{}/{}", thousands(rank), thousands(total));
     if matches!(loading, Loading::Reading) {
         position.push(ELLIPSIS);
@@ -345,6 +333,7 @@ struct Left {
     text: String,
     color: Color,
     counter: Option<(String, Color)>,
+    reserves_room: bool,
 }
 
 fn counter(search: &Search, selected: usize) -> (String, Color) {
@@ -359,12 +348,13 @@ fn counter(search: &Search, selected: usize) -> (String, Color) {
     }
 }
 
-fn left_of(session: &Session) -> Option<Left> {
+fn left_of(session: &Session, loading: &Loading) -> Option<Left> {
     if let Some(notice) = &session.notice {
         return Some(Left {
             text: notice.clone(),
             color: OVERLAY,
             counter: None,
+            reserves_room: true,
         });
     }
 
@@ -373,6 +363,16 @@ fn left_of(session: &Session) -> Option<Left> {
             text: format!("/{input}"),
             color: TEXT,
             counter: None,
+            reserves_room: true,
+        });
+    }
+
+    if let Loading::Failed(message) = loading {
+        return Some(Left {
+            text: message.lines().next().unwrap_or_default().to_string(),
+            color: RED,
+            counter: None,
+            reserves_room: false,
         });
     }
 
@@ -382,6 +382,7 @@ fn left_of(session: &Session) -> Option<Left> {
         text: format!("/{}", search.query),
         color: TEXT,
         counter: Some(counter(search, session.view.selected)),
+        reserves_room: true,
     })
 }
 
@@ -461,9 +462,10 @@ pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: 
     let full = frame.area();
     let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(full);
     let rank = (view.selected + 1).min(history.len());
-    let left = left_of(session);
+    let left = left_of(session, loading);
     let reserved = left
         .as_ref()
+        .filter(|left| left.reserves_room)
         .map_or(0, |left| left.text.width() + counter_width(left) + STATUS_SEPARATOR.width());
     let status = status_line(identity, rank, history.len(), loading, usize::from(full.width), reserved);
     if let Some(left) = &left {

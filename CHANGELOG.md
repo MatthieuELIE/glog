@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A Ref filter: `glog feature ^main` or `glog main..feature` shows only the commits those git revisions keep, with all their badges. `glog --help` and the README describe it.
 - `glog --stack feature` shows the Stack of `feature`, its commits minus those of the remote default branch, and `glog --stack` alone the Stack of the branch of HEAD. The status line reads `stack` followed by its head. `glog --help` and the README describe it.
 
+### Fixed
+
+- When git fails after the screen opens, the first line of its message shows in red on the left of the last row, and the status line keeps the repository, the branch and the position on the right instead of being pushed to the left.
+
 ## [0.1.4] - 2026-11-17
 
 ### Changed
