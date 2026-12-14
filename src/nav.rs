@@ -172,9 +172,7 @@ fn submit(session: Session, input: String, history: &History, terminal_width: us
 
     Session {
         view: settle(session.view, after, history, terminal_width),
-        input: None,
         search: Some(found),
-        notice: None,
         ..session
     }
 }
