@@ -26,9 +26,10 @@ def generate(path, commits, branches):
 
 def ensure(size):
     path = ROOT / f"repo-{size}"
-    if path.exists():
+    if (path / "HEAD").is_file() and (path / "config").is_file():
         return path
 
+    shutil.rmtree(path, ignore_errors=True)
     partial = ROOT / f"repo-{size}.partial"
     shutil.rmtree(partial, ignore_errors=True)
     generate(partial, *SIZES[size])
