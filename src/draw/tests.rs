@@ -1168,23 +1168,23 @@ fn leaves_the_left_of_the_status_line_empty() {
 }
 
 #[test]
-fn shows_the_first_line_of_the_failure_in_red_and_keeps_the_commits() {
+fn shows_the_first_line_of_the_failure_in_red_on_the_left_and_keeps_the_position_and_the_commits() {
     let failed = Loading::Failed("fatal: bad object\nsecond line".to_string());
 
     let buffer = draw_loading(&three_commits(), 60, 4, "", &failed);
 
-    assert_eq!(last_row(&buffer).trim_end(), "fatal: bad object");
+    assert_eq!(last_row(&buffer), format!("fatal: bad object{}1/3", " ".repeat(40)));
     assert_eq!(buffer[(0, 4)].fg, Color::Rgb(0xf3, 0x8b, 0xa8));
     assert!(row_text(&buffer, 0).contains("third"));
 }
 
 #[test]
-fn truncates_the_failure_to_the_terminal_width() {
+fn truncates_the_failure_to_the_room_left_by_the_position() {
     let failed = Loading::Failed("fatal: bad object in the repository history".to_string());
 
     let buffer = draw_loading(&three_commits(), 20, 4, "", &failed);
 
-    assert_eq!(last_row(&buffer), "fatal: bad object i…");
+    assert_eq!(last_row(&buffer), "fatal: bad obj…  1/3");
 }
 
 fn glog_main() -> Identity {
@@ -1300,30 +1300,25 @@ fn drops_the_repository_then_the_filter_then_the_branch_on_a_narrow_terminal() {
 }
 
 #[test]
-fn keeps_the_repository_and_the_branch_in_front_of_the_failure() {
+fn keeps_the_repository_the_branch_and_the_position_on_the_right_of_the_failure() {
     let failed = Loading::Failed("fatal: bad".to_string());
 
     let buffer = draw_identified_loading(60, &failed, &glog_main());
 
-    assert_eq!(last_row(&buffer).trim_end(), "glog   main   fatal: bad");
-    assert_eq!(buffer[(15, 4)].fg, RED_COLOR);
-    assert_eq!(buffer[(0, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(last_row(&buffer), format!("fatal: bad{}glog   main   1/3", " ".repeat(33)));
+    assert_eq!(buffer[(0, 4)].fg, RED_COLOR);
+    assert_eq!(buffer[(43, 4)].fg, SUBTEXT_COLOR);
 }
 
 #[test]
-fn truncates_the_failure_to_the_room_left_after_dropping_the_repository_then_the_branch() {
+fn shortens_the_failure_before_dropping_the_repository_or_the_branch() {
     let failed = Loading::Failed("fatal: bad object in the repository history".to_string());
 
     let kept_both = draw_identified_loading(60, &failed, &glog_main());
-    let kept_branch = draw_identified_loading(51, &failed, &glog_main());
-    let kept_none = draw_identified_loading(20, &failed, &glog_main());
+    let kept_none = draw_identified_loading(10, &failed, &glog_main());
 
-    assert_eq!(
-        last_row(&kept_both).trim_end(),
-        "glog   main   fatal: bad object in the repository history"
-    );
-    assert_eq!(last_row(&kept_branch).trim_end(), " main   fatal: bad object in the repository history");
-    assert_eq!(last_row(&kept_none), "fatal: bad object i…");
+    assert_eq!(last_row(&kept_both), "fatal: bad object in the repository hist…  glog   main   1/3");
+    assert_eq!(last_row(&kept_none), "fata…  1/3");
 }
 
 fn selected_row(buffer: &Buffer) -> Option<u16> {
@@ -2041,12 +2036,22 @@ fn the_total_with_an_ellipsis_stays_on_the_right_while_loading_during_a_search()
 }
 
 #[test]
-fn the_failure_message_stays_on_the_right_during_a_search() {
+fn the_failure_takes_the_place_of_the_search_on_the_left() {
     let failed = Loading::Failed("fatal: bad".to_string());
 
     let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &bob_search(), &failed, &Identity::default());
 
-    assert_eq!(last_row(&buffer), format!("/Bob  1/2{}fatal: bad", " ".repeat(21)));
+    assert_eq!(last_row(&buffer), format!("fatal: bad{}2/5", " ".repeat(27)));
+}
+
+#[test]
+fn the_search_input_takes_the_place_of_the_failure_while_typing() {
+    let failed = Loading::Failed("fatal: bad".to_string());
+    let typing = [typed("/"), typed("Bob")].concat();
+
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &typing, &failed, &Identity::default());
+
+    assert_eq!(last_row(&buffer), format!("/Bob{}1/5", " ".repeat(33)));
 }
 
 #[test]
