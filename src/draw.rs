@@ -28,6 +28,7 @@ const SEPARATORS_WIDTH: usize = 4;
 const CELLS_PER_LANE: usize = 2;
 const ELLIPSIS: char = '…';
 const STATUS_SEPARATOR: &str = "  ";
+const STATUS_MARGIN: &str = " ";
 const NO_MATCH: &str = "no match";
 const EDGE_CELLS: usize = 2;
 const MIN_DIMMED_WINDOW: usize = 5;
@@ -323,8 +324,9 @@ fn status_line(identity: &Identity, rank: usize, total: usize, loading: &Loading
     if matches!(loading, Loading::Reading) {
         position.push(ELLIPSIS);
     }
-    let mut spans = identity_spans(identity, width, position.width() + reserved);
+    let mut spans = identity_spans(identity, width, position.width() + STATUS_MARGIN.width() + reserved);
     spans.push(Span::styled(position, Style::new().fg(OVERLAY)));
+    spans.push(Span::raw(STATUS_MARGIN));
 
     Line::from(spans).right_aligned()
 }

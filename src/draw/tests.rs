@@ -1079,16 +1079,16 @@ fn last_row(buffer: &Buffer) -> String {
 fn shows_the_selected_rank_over_the_total_right_aligned_in_overlay() {
     let buffer = draw_loading(&three_commits(), 60, 4, "", &Loading::Done);
 
-    assert_eq!(last_row(&buffer), format!("{}1/3", " ".repeat(57)));
-    assert_eq!(buffer[(57, 4)].fg, OVERLAY_COLOR);
-    assert_eq!(buffer[(57, 4)].bg, Color::Reset);
+    assert_eq!(last_row(&buffer), format!("{}1/3 ", " ".repeat(56)));
+    assert_eq!(buffer[(56, 4)].fg, OVERLAY_COLOR);
+    assert_eq!(buffer[(56, 4)].bg, Color::Reset);
 }
 
 #[test]
 fn the_position_follows_the_selection() {
-    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "jj", &Loading::Done)).ends_with("3/3"));
-    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "jjk", &Loading::Done)).ends_with("2/3"));
-    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "G", &Loading::Done)).ends_with("3/3"));
+    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "jj", &Loading::Done)).ends_with("3/3 "));
+    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "jjk", &Loading::Done)).ends_with("2/3 "));
+    assert!(last_row(&draw_loading(&three_commits(), 60, 4, "G", &Loading::Done)).ends_with("3/3 "));
 }
 
 #[test]
@@ -1111,8 +1111,8 @@ fn ctrl_d_moves_the_same_half_page_while_reading_and_once_done() {
     let reading = draw_loading_chords(&log, 60, 20, &chord, &Loading::Reading);
     let done = draw_loading_chords(&log, 60, 20, &chord, &Loading::Done);
 
-    assert!(last_row(&reading).ends_with("11/100…"));
-    assert!(last_row(&done).ends_with("11/100"));
+    assert!(last_row(&reading).ends_with("11/100… "));
+    assert!(last_row(&done).ends_with("11/100 "));
 }
 
 #[test]
@@ -1133,15 +1133,15 @@ fn separates_thousands_with_commas_in_the_rank_and_the_total() {
 
     let buffer = draw_after(&log, 60, 5, &"j".repeat(1_113));
 
-    assert!(last_row(&buffer).ends_with("1,114/1,204"));
+    assert!(last_row(&buffer).ends_with("1,114/1,204 "));
 }
 
 #[test]
 fn follows_the_total_with_an_ellipsis_while_reading() {
     let buffer = draw_loading(&three_commits(), 60, 4, "j", &Loading::Reading);
 
-    assert!(last_row(&buffer).ends_with("2/3…"));
-    assert_eq!(buffer[(56, 4)].fg, OVERLAY_COLOR);
+    assert!(last_row(&buffer).ends_with("2/3… "));
+    assert_eq!(buffer[(55, 4)].fg, OVERLAY_COLOR);
 }
 
 #[test]
@@ -1173,7 +1173,7 @@ fn shows_the_first_line_of_the_failure_in_red_on_the_left_and_keeps_the_position
 
     let buffer = draw_loading(&three_commits(), 60, 4, "", &failed);
 
-    assert_eq!(last_row(&buffer), format!("fatal: bad object{}1/3", " ".repeat(40)));
+    assert_eq!(last_row(&buffer), format!("fatal: bad object{}1/3 ", " ".repeat(39)));
     assert_eq!(buffer[(0, 4)].fg, Color::Rgb(0xf3, 0x8b, 0xa8));
     assert!(row_text(&buffer, 0).contains("third"));
 }
@@ -1182,9 +1182,9 @@ fn shows_the_first_line_of_the_failure_in_red_on_the_left_and_keeps_the_position
 fn truncates_the_failure_to_the_room_left_by_the_position() {
     let failed = Loading::Failed("fatal: bad object in the repository history".to_string());
 
-    let buffer = draw_loading(&three_commits(), 20, 4, "", &failed);
+    let buffer = draw_loading(&three_commits(), 21, 4, "", &failed);
 
-    assert_eq!(last_row(&buffer), "fatal: bad obj…  1/3");
+    assert_eq!(last_row(&buffer), "fatal: bad obj…  1/3 ");
 }
 
 fn glog_main() -> Identity {
@@ -1210,22 +1210,22 @@ fn draw_identified_loading(width: u16, loading: &Loading, identity: &Identity) -
 fn shows_the_repository_the_branch_and_the_position_right_aligned_two_spaces_apart() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
 
-    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3", " ".repeat(43)));
+    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3 ", " ".repeat(42)));
 }
 
 #[test]
 fn draws_the_repository_in_subtext_the_branch_as_a_bold_pill_and_the_position_in_overlay() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
 
-    assert_eq!(buffer[(43, 4)].fg, SUBTEXT_COLOR);
-    assert_eq!(buffer[(43, 4)].bg, Color::Reset);
-    for x in 49..55 {
+    assert_eq!(buffer[(42, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(42, 4)].bg, Color::Reset);
+    for x in 48..54 {
         assert_eq!(buffer[(x, 4)].fg, BASE_COLOR, "{x}");
         assert_eq!(buffer[(x, 4)].bg, TEXT_COLOR, "{x}");
         assert!(buffer[(x, 4)].modifier.contains(Modifier::BOLD), "{x}");
     }
-    assert_eq!(buffer[(57, 4)].fg, OVERLAY_COLOR);
-    assert_eq!(buffer[(57, 4)].bg, Color::Reset);
+    assert_eq!(buffer[(56, 4)].fg, OVERLAY_COLOR);
+    assert_eq!(buffer[(56, 4)].bg, Color::Reset);
 }
 
 #[test]
@@ -1238,65 +1238,65 @@ fn shows_a_detached_hash_where_the_branch_goes() {
 
     let buffer = draw_identified_loading(60, &Loading::Reading, &detached);
 
-    assert!(last_row(&buffer).ends_with("glog   abc1234   1/3…"));
+    assert!(last_row(&buffer).ends_with("glog   abc1234   1/3… "));
 }
 
 #[test]
 fn drops_the_repository_whole_then_the_branch_whole_on_a_narrow_terminal() {
     let identity = glog_main();
 
-    assert!(last_row(&draw_identified_loading(17, &Loading::Done, &identity)).starts_with("glog   main   1/3"));
+    assert!(last_row(&draw_identified_loading(18, &Loading::Done, &identity)).starts_with("glog   main   1/3 "));
     assert_eq!(
-        last_row(&draw_identified_loading(16, &Loading::Done, &identity)),
-        format!("{}  main   1/3", " ".repeat(4))
+        last_row(&draw_identified_loading(17, &Loading::Done, &identity)),
+        format!("{}  main   1/3 ", " ".repeat(4))
     );
-    assert_eq!(last_row(&draw_identified_loading(11, &Loading::Done, &identity)), " main   1/3");
+    assert_eq!(last_row(&draw_identified_loading(12, &Loading::Done, &identity)), " main   1/3 ");
     assert_eq!(
-        last_row(&draw_identified_loading(10, &Loading::Done, &identity)),
-        format!("{}1/3", " ".repeat(7))
+        last_row(&draw_identified_loading(11, &Loading::Done, &identity)),
+        format!("{}1/3 ", " ".repeat(7))
     );
-    assert_eq!(last_row(&draw_identified_loading(3, &Loading::Done, &identity)), "1/3");
+    assert_eq!(last_row(&draw_identified_loading(4, &Loading::Done, &identity)), "1/3 ");
 }
 
 #[test]
 fn shows_the_filter_between_the_repository_and_the_branch() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_filtered());
 
-    assert_eq!(last_row(&buffer), format!("{}glog  feature ^main   main   1/3", " ".repeat(28)));
-    assert_eq!(buffer[(28, 4)].fg, SUBTEXT_COLOR);
-    assert_eq!(buffer[(34, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(last_row(&buffer), format!("{}glog  feature ^main   main   1/3 ", " ".repeat(27)));
+    assert_eq!(buffer[(27, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(33, 4)].fg, SUBTEXT_COLOR);
 }
 
 #[test]
 fn leaves_the_status_line_as_it_was_without_a_filter() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
 
-    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3", " ".repeat(43)));
+    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3 ", " ".repeat(42)));
 }
 
 #[test]
 fn drops_the_repository_then_the_filter_then_the_branch_on_a_narrow_terminal() {
     let identity = glog_filtered();
 
-    assert!(last_row(&draw_identified_loading(32, &Loading::Done, &identity)).starts_with("glog  feature ^main   main   1/3"));
+    assert!(last_row(&draw_identified_loading(33, &Loading::Done, &identity)).starts_with("glog  feature ^main   main   1/3 "));
     assert_eq!(
-        last_row(&draw_identified_loading(31, &Loading::Done, &identity)),
-        "     feature ^main   main   1/3"
+        last_row(&draw_identified_loading(32, &Loading::Done, &identity)),
+        "     feature ^main   main   1/3 "
+    );
+    assert_eq!(
+        last_row(&draw_identified_loading(27, &Loading::Done, &identity)),
+        "feature ^main   main   1/3 "
     );
     assert_eq!(
         last_row(&draw_identified_loading(26, &Loading::Done, &identity)),
-        "feature ^main   main   1/3"
+        format!("{} main   1/3 ", " ".repeat(14))
     );
+    assert_eq!(last_row(&draw_identified_loading(12, &Loading::Done, &identity)), " main   1/3 ");
     assert_eq!(
-        last_row(&draw_identified_loading(25, &Loading::Done, &identity)),
-        format!("{} main   1/3", " ".repeat(14))
+        last_row(&draw_identified_loading(11, &Loading::Done, &identity)),
+        format!("{}1/3 ", " ".repeat(7))
     );
-    assert_eq!(last_row(&draw_identified_loading(11, &Loading::Done, &identity)), " main   1/3");
-    assert_eq!(
-        last_row(&draw_identified_loading(10, &Loading::Done, &identity)),
-        format!("{}1/3", " ".repeat(7))
-    );
-    assert_eq!(last_row(&draw_identified_loading(3, &Loading::Done, &identity)), "1/3");
+    assert_eq!(last_row(&draw_identified_loading(4, &Loading::Done, &identity)), "1/3 ");
 }
 
 #[test]
@@ -1305,20 +1305,20 @@ fn keeps_the_repository_the_branch_and_the_position_on_the_right_of_the_failure(
 
     let buffer = draw_identified_loading(60, &failed, &glog_main());
 
-    assert_eq!(last_row(&buffer), format!("fatal: bad{}glog   main   1/3", " ".repeat(33)));
+    assert_eq!(last_row(&buffer), format!("fatal: bad{}glog   main   1/3 ", " ".repeat(32)));
     assert_eq!(buffer[(0, 4)].fg, RED_COLOR);
-    assert_eq!(buffer[(43, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(42, 4)].fg, SUBTEXT_COLOR);
 }
 
 #[test]
 fn shortens_the_failure_before_dropping_the_repository_or_the_branch() {
     let failed = Loading::Failed("fatal: bad object in the repository history".to_string());
 
-    let kept_both = draw_identified_loading(60, &failed, &glog_main());
-    let kept_none = draw_identified_loading(10, &failed, &glog_main());
+    let kept_both = draw_identified_loading(61, &failed, &glog_main());
+    let kept_none = draw_identified_loading(11, &failed, &glog_main());
 
-    assert_eq!(last_row(&kept_both), "fatal: bad object in the repository hist…  glog   main   1/3");
-    assert_eq!(last_row(&kept_none), "fata…  1/3");
+    assert_eq!(last_row(&kept_both), "fatal: bad object in the repository hist…  glog   main   1/3 ");
+    assert_eq!(last_row(&kept_none), "fata…  1/3 ");
 }
 
 fn selected_row(buffer: &Buffer) -> Option<u16> {
@@ -1516,7 +1516,7 @@ fn a_batch_of_commits_pushed_between_two_keys_joins_the_history() {
 
     let buffer = draw_inputs(&five_commits(), 60, 5, &inputs);
 
-    assert!(last_row(&buffer).ends_with("6/6"));
+    assert!(last_row(&buffer).ends_with("6/6 "));
     assert!(row_text(&buffer, 4).contains("pushed"));
 }
 
@@ -1669,7 +1669,7 @@ fn a_search_without_match_leaves_the_selection_in_place() {
     let buffer = draw_inputs(&five_commits(), 60, 5, &inputs);
 
     assert_eq!(highlighted_rows(&buffer), vec![2]);
-    assert_eq!(last_row(&buffer), format!("/nothing like it  no match{}3/5", " ".repeat(31)));
+    assert_eq!(last_row(&buffer), format!("/nothing like it  no match{}3/5 ", " ".repeat(30)));
 }
 
 #[test]
@@ -1691,7 +1691,7 @@ fn the_graph_window_follows_the_node_of_the_match() {
 fn the_input_is_read_at_the_left_of_the_status_line_after_a_slash() {
     let buffer = draw_inputs(&five_commits(), 40, 5, &typed("/ab"));
 
-    assert_eq!(last_row(&buffer).trim_end(), format!("/ab{}1/5", " ".repeat(34)));
+    assert_eq!(last_row(&buffer).trim_end(), format!("/ab{}1/5", " ".repeat(33)));
 }
 
 #[test]
@@ -1704,7 +1704,7 @@ fn the_cursor_sits_after_the_last_typed_character() {
 fn the_input_closes_after_enter() {
     let buffer = searched(&five_commits(), 5, "commit c");
 
-    assert_eq!(last_row(&buffer), format!("/commit c  1/1{}3/5", " ".repeat(43)));
+    assert_eq!(last_row(&buffer), format!("/commit c  1/1{}3/5 ", " ".repeat(42)));
 }
 
 #[test]
@@ -1969,7 +1969,7 @@ fn bob_search() -> Vec<Input> {
 fn an_active_search_shows_its_query_and_its_rank_on_the_left_of_the_status_line() {
     let status = status_after(&bob_on_rows_one_and_three(), 40, &bob_search(), &Identity::default());
 
-    assert_eq!(status, format!("/Bob  1/2{}2/5", " ".repeat(28)));
+    assert_eq!(status, format!("/Bob  1/2{}2/5 ", " ".repeat(27)));
 }
 
 #[test]
@@ -2006,7 +2006,7 @@ fn the_counter_groups_thousands_like_the_position() {
 fn the_search_shares_the_line_with_the_repository_the_branch_and_the_position() {
     let status = status_after(&bob_on_rows_one_and_three(), 40, &bob_search(), &glog_main());
 
-    assert_eq!(status, format!("/Bob  1/2{}glog   main   2/5", " ".repeat(14)));
+    assert_eq!(status, format!("/Bob  1/2{}glog   main   2/5 ", " ".repeat(13)));
 }
 
 #[test]
@@ -2032,7 +2032,7 @@ fn the_total_with_an_ellipsis_stays_on_the_right_while_loading_during_a_search()
         &Identity::default(),
     );
 
-    assert_eq!(last_row(&buffer), format!("/Bob  1/2{}2/5…", " ".repeat(27)));
+    assert_eq!(last_row(&buffer), format!("/Bob  1/2{}2/5… ", " ".repeat(26)));
 }
 
 #[test]
@@ -2041,7 +2041,7 @@ fn the_failure_takes_the_place_of_the_search_on_the_left() {
 
     let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &bob_search(), &failed, &Identity::default());
 
-    assert_eq!(last_row(&buffer), format!("fatal: bad{}2/5", " ".repeat(27)));
+    assert_eq!(last_row(&buffer), format!("fatal: bad{}2/5 ", " ".repeat(26)));
 }
 
 #[test]
@@ -2051,7 +2051,7 @@ fn the_search_input_takes_the_place_of_the_failure_while_typing() {
 
     let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &typing, &failed, &Identity::default());
 
-    assert_eq!(last_row(&buffer), format!("/Bob{}1/5", " ".repeat(33)));
+    assert_eq!(last_row(&buffer), format!("/Bob{}1/5 ", " ".repeat(32)));
 }
 
 #[test]
@@ -2071,13 +2071,13 @@ fn a_narrow_terminal_drops_the_repository_then_the_branch_before_the_query_shrin
     let identity = glog_main();
     let status = |width| status_after(&log, width, &bob_search(), &identity);
 
-    assert_eq!(status(28), "/Bob  1/2  glog   main   2/5");
-    assert_eq!(status(27), format!("/Bob  1/2{} main   2/5", " ".repeat(7)));
-    assert_eq!(status(22), "/Bob  1/2   main   2/5");
-    assert_eq!(status(21), format!("/Bob  1/2{}2/5", " ".repeat(9)));
-    assert_eq!(status(14), "/Bob  1/2  2/5");
-    assert_eq!(status(13), "/B…  1/2  2/5");
-    assert_eq!(status(11), "…  1/2  2/5");
+    assert_eq!(status(29), "/Bob  1/2  glog   main   2/5 ");
+    assert_eq!(status(28), format!("/Bob  1/2{} main   2/5 ", " ".repeat(7)));
+    assert_eq!(status(23), "/Bob  1/2   main   2/5 ");
+    assert_eq!(status(22), format!("/Bob  1/2{}2/5 ", " ".repeat(9)));
+    assert_eq!(status(15), "/Bob  1/2  2/5 ");
+    assert_eq!(status(14), "/B…  1/2  2/5 ");
+    assert_eq!(status(12), "…  1/2  2/5 ");
 }
 
 #[test]
@@ -2097,7 +2097,7 @@ fn escape_outside_the_input_clears_the_search_and_empties_the_left_of_the_status
 
     let buffer = draw_inputs_identified(&log, 40, 5, &cleared, &Loading::Done, &glog_main());
 
-    assert_eq!(last_row(&buffer), format!("{}glog   main   2/5", " ".repeat(23)));
+    assert_eq!(last_row(&buffer), format!("{}glog   main   2/5 ", " ".repeat(22)));
     assert_eq!(highlighted_rows(&buffer), vec![1]);
 }
 
@@ -2125,7 +2125,7 @@ fn a_query_that_finds_nothing_shows_no_match_in_red_after_the_query() {
 
     let buffer = draw_inputs(&five_commits(), 40, 5, &inputs);
 
-    assert_eq!(last_row(&buffer), format!("/zzz  no match{}3/5", " ".repeat(23)));
+    assert_eq!(last_row(&buffer), format!("/zzz  no match{}3/5 ", " ".repeat(22)));
     assert_eq!(buffer[(6, 5)].fg, RED_COLOR);
     assert_eq!(buffer[(13, 5)].fg, RED_COLOR);
     assert_eq!(buffer[(1, 5)].fg, TEXT_COLOR);
@@ -2260,7 +2260,7 @@ fn a_batch_with_a_match_turns_no_match_into_a_count_without_moving_the_selection
 
     let buffer = draw_inputs(&log, 60, 3, &inputs);
 
-    assert_eq!(last_row(&buffer), format!("/Bob  1{}1/3", " ".repeat(50)));
+    assert_eq!(last_row(&buffer), format!("/Bob  1{}1/3 ", " ".repeat(49)));
     assert_eq!(highlighted_rows(&buffer), vec![0]);
 }
 
@@ -2319,7 +2319,7 @@ fn y_copies_the_full_hash_of_the_selected_commit_even_when_its_short_hash_is_sha
 fn y_shows_the_notice_copied_with_the_short_hash_in_grey_on_the_left_of_the_status_line() {
     let buffer = draw_inputs(&twins_log(), 40, 5, &typed("jy"));
 
-    assert_eq!(last_row(&buffer), format!("copied abcdef0{}2/2", " ".repeat(23)));
+    assert_eq!(last_row(&buffer), format!("copied abcdef0{}2/2 ", " ".repeat(22)));
     for x in 0..14 {
         assert_eq!(buffer[(x, 5)].fg, OVERLAY_COLOR, "{x}");
     }
@@ -2358,12 +2358,12 @@ fn a_narrow_terminal_drops_the_repository_then_the_branch_before_the_notice_shri
     let identity = glog_main();
     let status = |width| status_after(&log, width, &typed("y"), &identity);
 
-    assert_eq!(status(33), "copied abcdef0  glog   main   1/2");
-    assert_eq!(status(32), format!("copied abcdef0{} main   1/2", " ".repeat(7)));
-    assert_eq!(status(27), "copied abcdef0   main   1/2");
-    assert_eq!(status(26), format!("copied abcdef0{}1/2", " ".repeat(9)));
-    assert_eq!(status(19), "copied abcdef0  1/2");
-    assert_eq!(status(18), "copied abcde…  1/2");
+    assert_eq!(status(34), "copied abcdef0  glog   main   1/2 ");
+    assert_eq!(status(33), format!("copied abcdef0{} main   1/2 ", " ".repeat(7)));
+    assert_eq!(status(28), "copied abcdef0   main   1/2 ");
+    assert_eq!(status(27), format!("copied abcdef0{}1/2 ", " ".repeat(9)));
+    assert_eq!(status(20), "copied abcdef0  1/2 ");
+    assert_eq!(status(19), "copied abcde…  1/2 ");
 }
 
 #[test]
@@ -2374,7 +2374,7 @@ fn the_notice_takes_the_place_of_the_search_until_the_next_key() {
 
     assert_eq!(
         status_after(&log, 40, &copied, &Identity::default()),
-        format!("copied ddddddd{}2/5", " ".repeat(23))
+        format!("copied ddddddd{}2/5 ", " ".repeat(22))
     );
     assert!(status_after(&log, 40, &moved, &Identity::default()).starts_with("/Bob  2  "));
 }
@@ -2470,7 +2470,7 @@ fn the_panel_opens_while_the_history_is_still_loading() {
     let buffer = draw_inputs_identified(&header_log(), 100, 5, &opened("j"), &Loading::Reading, &Identity::default());
 
     assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
-    assert!(last_row(&buffer).ends_with("2/2…"));
+    assert!(last_row(&buffer).ends_with("2/2… "));
 }
 
 #[test]
