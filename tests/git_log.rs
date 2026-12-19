@@ -6,7 +6,11 @@ use glog::{
     parse::{Commit, RefKind},
     read::{Loaded, identity, stack_revisions, start},
 };
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::mpsc::{Receiver, TryRecvError},
+    time::{Duration, Instant},
+};
 
 fn events(dir: &Path) -> Vec<Loaded> {
     events_of(dir, &[])
@@ -213,16 +217,30 @@ fn reading_outside_a_repository_starts_with_gits_message() {
 }
 
 #[test]
-fn stopping_the_reader_closes_the_channel_without_done() {
-    let dir = TempDir::new();
-    dir.git(&["init", "-q", "-b", "main"]);
-    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+fn stopping_the_reader_closes_the_channel_before_git_has_sent_every_commit() {
+    let total = 100_000;
+    let dir = commit_repository_of(total);
     let reader = start(dir.path(), &[]).unwrap();
 
     reader.stop();
-    let rest: Vec<_> = reader.events.iter().collect();
+    let rest = collect_within(reader.events, Duration::from_secs(10));
 
     assert!(rest.iter().all(|event| matches!(event, Loaded::Commits(_))));
+    assert!(commits_of(rest).len() < total);
+}
+
+fn collect_within(events: Receiver<Loaded>, timeout: Duration) -> Vec<Loaded> {
+    let deadline = Instant::now() + timeout;
+    let mut collected = Vec::new();
+    while let Ok(event) = events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        collected.push(event);
+    }
+    assert!(
+        matches!(events.try_recv(), Err(TryRecvError::Disconnected)),
+        "the channel did not close within {timeout:?}"
+    );
+
+    collected
 }
 
 fn identity_of(dir: &Path) -> Identity {

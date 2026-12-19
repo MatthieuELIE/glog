@@ -2,7 +2,12 @@ mod common;
 
 use common::TempDir;
 use glog::{panel::Shown, read::start_show};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    sync::mpsc::{Receiver, TryRecvError},
+    time::{Duration, Instant},
+};
 
 fn head_hash(dir: &TempDir) -> String {
     dir.git_output(&["rev-parse", "HEAD"]).trim().to_string()
@@ -129,14 +134,29 @@ fn an_unknown_hash_ends_with_gits_message() {
 }
 
 #[test]
-fn stopping_the_reader_closes_the_channel_without_done() {
-    let dir = repository_of_lines(50);
+fn stopping_the_reader_closes_the_channel_before_git_has_sent_the_whole_diff() {
+    let dir = repository_of_lines(500_000);
     let reader = start_show(dir.path(), &head_hash(&dir)).unwrap();
 
     reader.stop();
-    let rest: Vec<_> = reader.events.iter().collect();
+    let rest = collect_within(reader.events, Duration::from_secs(10));
 
     assert!(rest.iter().all(|event| matches!(event, Shown::Lines(_))));
+    assert!(shown_lines(&rest).len() < 10_001);
+}
+
+fn collect_within(events: Receiver<Shown>, timeout: Duration) -> Vec<Shown> {
+    let deadline = Instant::now() + timeout;
+    let mut collected = Vec::new();
+    while let Ok(event) = events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        collected.push(event);
+    }
+    assert!(
+        matches!(events.try_recv(), Err(TryRecvError::Disconnected)),
+        "the channel did not close within {timeout:?}"
+    );
+
+    collected
 }
 
 #[test]
