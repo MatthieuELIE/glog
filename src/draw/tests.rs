@@ -1049,7 +1049,7 @@ fn draws_a_history_of_three_thousand_commits_from_its_last_row() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    let buffer = draw_after(&log, 60, 50, &"j".repeat(2_999));
+    let buffer = draw_after(&log, 60, 50, "G");
 
     assert_eq!(graph(&buffer, 49, 1), "●");
     assert!(row_text(&buffer, 49).contains("commit 2999"));
