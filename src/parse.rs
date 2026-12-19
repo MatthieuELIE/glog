@@ -1,3 +1,5 @@
+use crate::visible::reveal;
+
 const FIELD_SEPARATOR: char = '\x1f';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,8 +88,8 @@ pub fn parse_commit(line: &str) -> Option<Commit> {
         parents: parents.split_whitespace().map(str::to_string).collect(),
         refs: parse_refs(refs),
         time: time.parse().unwrap_or(0),
-        author: author.to_string(),
-        subject: subject.replace('\t', " "),
+        author: reveal(author),
+        subject: reveal(&subject.replace('\t', " ")),
     })
 }
 
