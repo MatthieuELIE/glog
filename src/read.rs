@@ -59,6 +59,7 @@ enum Streamed {
     Complete,
     Truncated,
     Gone,
+    Failed(String),
 }
 
 fn discard_line(reader: &mut impl BufRead) -> io::Result<bool> {
@@ -102,7 +103,12 @@ fn stream_batches<T>(stdout: impl Read, limit: usize, parse: impl Fn(String) -> 
     let mut batch = Vec::new();
     let mut sent = 0;
 
-    while let Ok(Some(line)) = next_line(&mut lines) {
+    loop {
+        let line = match next_line(&mut lines) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(error) => return Streamed::Failed(format!("cannot read git output: {error}")),
+        };
         if sent + batch.len() == limit {
             if !batch.is_empty() && !send(batch) {
                 return Streamed::Gone;
@@ -151,6 +157,27 @@ fn reap(child: &Mutex<Child>) {
     }
 }
 
+fn last_event<E>(streamed: Streamed, child: &Mutex<Child>, stderr: impl Read, done: fn(Result<(), String>) -> E) -> Option<E> {
+    match streamed {
+        Streamed::Gone => {
+            let _ = finish(child, stderr);
+
+            None
+        }
+        Streamed::Truncated => {
+            reap(child);
+
+            Some(done(Ok(())))
+        }
+        Streamed::Failed(message) => {
+            reap(child);
+
+            Some(done(Err(message)))
+        }
+        Streamed::Complete => Some(done(finish(child, stderr))),
+    }
+}
+
 fn spawn_reader<E: Send + 'static>(
     (child, stdout, stderr): (Child, ChildStdout, ChildStderr),
     stream: impl FnOnce(ChildStdout, &Sender<E>) -> Streamed + Send + 'static,
@@ -163,18 +190,9 @@ fn spawn_reader<E: Send + 'static>(
     let thread_child = Arc::clone(&child);
     let thread_stopped = Arc::clone(&stopped);
     thread::spawn(move || {
-        let last = match stream(stdout, &sender) {
-            Streamed::Gone => {
-                let _ = finish(&thread_child, stderr);
-
-                return;
-            }
-            Streamed::Truncated => {
-                reap(&thread_child);
-
-                done(Ok(()))
-            }
-            Streamed::Complete => done(finish(&thread_child, stderr)),
+        let streamed = stream(stdout, &sender);
+        let Some(last) = last_event(streamed, &thread_child, stderr, done) else {
+            return;
         };
         if !thread_stopped.load(Ordering::SeqCst) {
             let _ = sender.send(last);
@@ -185,8 +203,14 @@ fn spawn_reader<E: Send + 'static>(
 }
 
 fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Result<(), String> {
-    let mut message = String::new();
-    let _ = stderr.read_to_string(&mut message);
+    let mut bytes = Vec::new();
+    if let Err(error) = stderr.read_to_end(&mut bytes) {
+        reap(child);
+
+        return Err(format!("cannot read git errors: {error}"));
+    }
+
+    let message = String::from_utf8_lossy(&bytes);
     let status = loop {
         let Ok(waited) = child.lock().map(|mut child| child.try_wait()) else {
             return Err("git reader panicked".to_string());
@@ -336,4 +360,68 @@ pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
     )?;
 
     Ok(spawn_reader(spawned, stream_lines, shown))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FailsAfterLine {
+        sent: bool,
+    }
+
+    impl Read for FailsAfterLine {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.sent {
+                return Err(io::Error::other("boom"));
+            }
+
+            self.sent = true;
+            buffer[..2].copy_from_slice(b"a\n");
+
+            Ok(2)
+        }
+    }
+
+    struct FailsAtOnce;
+
+    impl Read for FailsAtOnce {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("boom"))
+        }
+    }
+
+    fn finished_child() -> Mutex<Child> {
+        let mut child = Command::new("git").arg("--version").stdout(Stdio::null()).spawn().unwrap();
+        child.wait().unwrap();
+
+        Mutex::new(child)
+    }
+
+    #[test]
+    fn a_stdout_read_error_ends_as_a_failed_event() {
+        let (sender, _events) = channel();
+        let streamed = stream_commits(FailsAfterLine { sent: false }, &sender);
+
+        let last = last_event(streamed, &finished_child(), io::empty(), loaded);
+
+        assert!(matches!(last, Some(Loaded::Failed(message)) if message == "cannot read git output: boom"));
+    }
+
+    #[test]
+    fn a_stdout_read_error_ends_a_diff_as_a_failed_event() {
+        let (sender, _events) = channel();
+        let streamed = stream_lines(FailsAfterLine { sent: false }, &sender);
+
+        let last = last_event(streamed, &finished_child(), io::empty(), shown);
+
+        assert!(matches!(last, Some(Shown::Failed(message)) if message == "cannot read git output: boom"));
+    }
+
+    #[test]
+    fn a_stderr_read_error_is_reported() {
+        let result = finish(&finished_child(), FailsAtOnce);
+
+        assert_eq!(result, Err("cannot read git errors: boom".to_string()));
+    }
 }

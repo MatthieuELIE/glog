@@ -25,9 +25,14 @@ const POLL: Duration = Duration::from_millis(50);
 const SLIDE_FRAME: Duration = Duration::from_millis(16);
 
 fn clock_seconds() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(elapsed) => i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX),
+        Err(error) => {
+            eprintln!("cannot read the clock: {error}");
+
+            0
+        }
+    }
 }
 
 fn drain(reader: &Reader, history: &mut History, loading: Loading) -> Loading {
