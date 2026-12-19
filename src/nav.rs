@@ -3,7 +3,7 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    draw::{max_offset, panel_columns, panel_diff_rows, reveal_offset},
+    geometry::{list_height, max_offset, panel_columns, panel_diff_rows, reveal_offset},
     history::History,
     panel::{Panel, fit_panel, receive, scroll, scroll_sideways},
     read::Shown,
@@ -55,10 +55,6 @@ pub enum Loading {
 
 pub fn draws_without_key(loading: &Loading, reading_show: bool, sliding: bool) -> bool {
     reading_show || sliding || matches!(loading, Loading::Reading)
-}
-
-pub fn list_height(terminal_height: usize) -> usize {
-    terminal_height.saturating_sub(1)
 }
 
 pub fn page(terminal_height: usize) -> usize {

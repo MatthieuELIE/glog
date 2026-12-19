@@ -3,8 +3,9 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
+    geometry::list_height,
     history::History,
-    nav::{Loading, Session, Step, View, advance, draws_without_key, fit, follow, list_height, page, press, quits, tick},
+    nav::{Loading, Session, Step, View, advance, draws_without_key, fit, follow, page, press, quits, tick},
     parse::parse,
 };
 

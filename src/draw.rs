@@ -11,9 +11,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     date::relative,
+    geometry::{CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_width, window_width},
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
-    nav::{Loading, Session, list_height},
+    nav::{Loading, Session},
     panel::{Kind, Panel, from_column},
     parse::{Ref, RefKind},
     read::Identity,
@@ -25,15 +26,10 @@ use crate::{
 const DATE_WIDTH: usize = 4;
 const AUTHOR_WIDTH: usize = 15;
 const SEPARATORS_WIDTH: usize = 4;
-const CELLS_PER_LANE: usize = 2;
 const ELLIPSIS: char = '…';
 const STATUS_SEPARATOR: &str = "  ";
 const STATUS_MARGIN: &str = " ";
 const NO_MATCH: &str = "no match";
-const EDGE_CELLS: usize = 2;
-const MIN_DIMMED_WINDOW: usize = 5;
-const PANEL_PERCENT: usize = 60;
-const FULL_PANEL_BELOW: u16 = 100;
 
 fn pad(text: &str, width: usize) -> String {
     let padding = width.saturating_sub(text.width());
@@ -62,45 +58,6 @@ fn truncate(text: &str, width: usize) -> String {
     }
 
     kept
-}
-
-fn graph_width(max_lanes: usize) -> usize {
-    (CELLS_PER_LANE * max_lanes).saturating_sub(1)
-}
-
-fn window_width(graph_width: usize, terminal_width: usize) -> usize {
-    graph_width.min(terminal_width / 4)
-}
-
-pub fn max_offset(max_lanes: usize, terminal_width: usize) -> usize {
-    let graph_width = graph_width(max_lanes);
-
-    graph_width
-        .saturating_sub(window_width(graph_width, terminal_width))
-        .div_ceil(CELLS_PER_LANE)
-}
-
-pub fn reveal_offset(offset: usize, node_column: usize, max_lanes: usize, terminal_width: usize) -> usize {
-    let graph_width = graph_width(max_lanes);
-    let window_width = window_width(graph_width, terminal_width);
-    let cell = node_column * CELLS_PER_LANE;
-    let (first, last) = reveal_range(cell, graph_width, window_width);
-
-    offset.max(first).min(last).min(max_offset(max_lanes, terminal_width))
-}
-
-fn reveal_range(cell: usize, graph_width: usize, window_width: usize) -> (usize, usize) {
-    if window_width < MIN_DIMMED_WINDOW {
-        return ((cell + 1).saturating_sub(window_width).div_ceil(CELLS_PER_LANE), cell / CELLS_PER_LANE);
-    }
-
-    let without_right_edge = graph_width.saturating_sub(window_width);
-    let with_right_edge = (cell + 1 + EDGE_CELLS).saturating_sub(window_width);
-
-    (
-        without_right_edge.min(with_right_edge).div_ceil(CELLS_PER_LANE),
-        cell.saturating_sub(EDGE_CELLS) / CELLS_PER_LANE,
-    )
 }
 
 fn dim<'a>(spans: impl Iterator<Item = &'a mut Span<'static>>) {
@@ -403,26 +360,6 @@ fn left_line(left: &Left, room: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-fn panel_width(width: u16) -> u16 {
-    if width < FULL_PANEL_BELOW {
-        return width;
-    }
-
-    u16::try_from(usize::from(width) * PANEL_PERCENT / 100).unwrap_or(width)
-}
-
-pub fn panel_columns(terminal_width: usize) -> usize {
-    usize::from(panel_width(u16::try_from(terminal_width).unwrap_or(u16::MAX)))
-}
-
-/// The rows the header and the blank line under it take at the top of the panel.
-const HEADER_ROWS: usize = 5;
-
-/// The rows of the diff the panel shows in a terminal `terminal_height` rows high.
-pub fn panel_diff_rows(terminal_height: usize) -> usize {
-    list_height(terminal_height).saturating_sub(HEADER_ROWS)
-}
-
 fn header_lines(history: &History, row: usize, now: i64) -> Vec<Line<'static>> {
     vec![
         Line::styled(history.full_hash(row), Style::new().fg(OVERLAY)),
@@ -470,7 +407,7 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
 pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, identity: &Identity, now: i64) {
     let view = session.view;
     let full = frame.area();
-    let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(full);
+    let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(STATUS_ROWS)]).areas(full);
     let rank = (view.selected + 1).min(history.len());
     let left = left_of(session, loading);
     let reserved = left
