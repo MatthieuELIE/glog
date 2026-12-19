@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    draw::{max_offset, render, reveal_offset},
+    draw::{HEADER_ROWS, header_lines, max_offset, panel_diff_rows, render, reveal_offset},
     history::History,
     nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press, receive_show, tick},
     parse::parse,
@@ -3198,4 +3198,20 @@ fn keeps_the_lane_of_a_commit_whose_parent_is_not_in_the_log_open_to_the_last_ro
     let buffer = draw(&log, 40, 4);
 
     assert_eq!(graph(&buffer, 1, 3), "│ ●");
+}
+
+#[test]
+fn the_header_rows_are_the_header_lines_and_the_blank_line_under_them() {
+    let mut history = History::default();
+    parse(&line("aaaaaaaa", "", "", "1827200", "Ann", "first"))
+        .into_iter()
+        .for_each(|commit| history.push(commit));
+
+    assert_eq!(header_lines(&history, 0, NOW).len() + 1, HEADER_ROWS);
+}
+
+#[test]
+fn the_diff_rows_are_the_terminal_height_less_the_status_line_and_the_header() {
+    assert_eq!(panel_diff_rows(20), 14);
+    assert_eq!(panel_diff_rows(3), 0);
 }

@@ -3,7 +3,7 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    draw::{panel_columns, reveal_offset},
+    draw::{panel_columns, panel_diff_rows, reveal_offset},
     history::History,
     panel::{Panel, receive, scroll, scroll_sideways},
     read::Shown,
@@ -368,7 +368,7 @@ fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: 
     if let Some((down, step)) = scrolls
         && let Some(panel) = session.panel.take()
     {
-        let panel = Box::new(scroll(*panel, down, step, list_height(terminal_height)));
+        let panel = Box::new(scroll(*panel, down, step, panel_diff_rows(terminal_height)));
 
         return Step::Continue(
             Session {
