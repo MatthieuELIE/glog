@@ -138,6 +138,23 @@ fn rev_parse(dir: &TempDir, rev: &str) -> String {
 }
 
 #[test]
+fn reads_the_author_name_and_date_of_a_commit_whose_committer_differs() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    fast_import(
+        &dir,
+        "commit refs/heads/main\nauthor Ann <ann@example.com> 1000000 +0000\n\
+         committer Bob <bob@example.com> 2000000 +0000\ndata 2\nc1\n\n",
+    );
+
+    let commits = read_commits(dir.path());
+
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].author, "Ann");
+    assert_eq!(commits[0].time, 1_000_000);
+}
+
+#[test]
 fn history_gives_the_full_hash_of_each_commit_even_when_two_share_their_short_hash() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
