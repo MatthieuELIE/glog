@@ -4,9 +4,6 @@ use crate::read::Shown;
 
 const TAB_STOP: usize = 4;
 
-/// The rows the header and the blank line under it take at the top of the panel.
-pub const HEADER_ROWS: usize = 5;
-
 /// What a line of the diff is, which decides its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -88,8 +85,8 @@ pub fn from_column(text: &str, columns: usize) -> String {
 }
 
 /// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.
-pub fn scroll(panel: Panel, down: bool, step: usize, panel_height: usize) -> Panel {
-    let last = panel.lines.len().saturating_sub(panel_height.saturating_sub(HEADER_ROWS));
+pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize) -> Panel {
+    let last = panel.lines.len().saturating_sub(diff_height);
     if down {
         return Panel {
             scroll: panel.scroll.saturating_add(step).min(last),

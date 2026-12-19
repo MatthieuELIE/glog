@@ -13,7 +13,7 @@ use crate::{
     date::relative,
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
-    nav::{Loading, Session},
+    nav::{Loading, Session, list_height},
     panel::{Kind, Panel, from_column},
     parse::{Ref, RefKind},
     read::Identity,
@@ -413,6 +413,14 @@ fn panel_width(width: u16) -> u16 {
 
 pub fn panel_columns(terminal_width: usize) -> usize {
     usize::from(panel_width(u16::try_from(terminal_width).unwrap_or(u16::MAX)))
+}
+
+/// The rows the header and the blank line under it take at the top of the panel.
+const HEADER_ROWS: usize = 5;
+
+/// The rows of the diff the panel shows in a terminal `terminal_height` rows high.
+pub fn panel_diff_rows(terminal_height: usize) -> usize {
+    list_height(terminal_height).saturating_sub(HEADER_ROWS)
 }
 
 fn header_lines(history: &History, row: usize, now: i64) -> Vec<Line<'static>> {
