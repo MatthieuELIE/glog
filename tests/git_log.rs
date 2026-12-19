@@ -534,3 +534,41 @@ fn a_file_name_is_not_a_revision_and_fails_with_gits_message() {
     assert!(message.contains("bad revision 'README.md'"), "{message}");
     assert!(commits_of(events).is_empty());
 }
+
+fn repository_with_a_dirty_file() -> TempDir {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    std::fs::write(dir.path().join("a.txt"), "one").unwrap();
+    dir.git(&["add", "a.txt"]);
+    dir.git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(dir.path().join("a.txt"), "two").unwrap();
+
+    dir
+}
+
+#[test]
+fn a_stash_adds_no_commit_to_the_history() {
+    let dir = repository_with_a_dirty_file();
+    dir.git(&["stash", "-q"]);
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["first"]);
+}
+
+#[test]
+fn a_git_note_adds_no_commit_to_the_history() {
+    let dir = repository_with_a_dirty_file();
+    dir.git(&["notes", "add", "-m", "remark", "HEAD"]);
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["first"]);
+}
+
+#[test]
+fn a_detached_head_outside_any_branch_stays_in_the_history() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    dir.git(&["checkout", "-q", "--detach"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "loose"]);
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["loose", "first"]);
+}
