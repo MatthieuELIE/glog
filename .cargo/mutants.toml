@@ -2,10 +2,10 @@ exclude_re = [
     # The low byte of group << 8 is zero, so or-ing a byte into it gives the same bits as xor-ing it.
     'src/clipboard\.rs:7:77: replace \| with \^ in base64',
     # stop_show only kills a git show that still runs: the pty test's diffs end within milliseconds, so nothing it reads tells a stopped reader from a finished one.
-    'src/main\.rs:71:5: replace stop_show with \(\)',
+    'src/main\.rs:76:5: replace stop_show with \(\)',
     # poll_wait and the && of key_pressed only change how long the loop waits for a key: the screen and the exit code do not show it.
-    'src/main\.rs:77:5: replace poll_wait -> Duration with Default::default\(\)',
-    'src/main\.rs:85:58: replace && with \|\| in key_pressed',
+    'src/main\.rs:82:5: replace poll_wait -> Duration with Default::default\(\)',
+    'src/main\.rs:90:58: replace && with \|\| in key_pressed',
     # git fails without a word only when a signal kills it, which no real repository made by a test provokes.
     'src/read\.rs:\d+:\d+: replace match guard message\.trim\(\)\.is_empty\(\) with false in finish',
     # With a width of 0 the extra ellipsis lands past the end of the area and ratatui clips it, so nothing shown changes.
