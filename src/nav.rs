@@ -60,64 +60,28 @@ pub fn page(terminal_height: usize) -> usize {
     (list_height(terminal_height) / 2).max(1)
 }
 
+fn select(view: View, selected: usize) -> View {
+    View { selected, ..view }
+}
+
+fn shift(view: View, offset: usize) -> View {
+    View { offset, ..view }
+}
+
 pub fn press(view: View, key: char, modifiers: KeyModifiers, len: usize, page: usize) -> View {
     let last = len.saturating_sub(1);
 
-    if modifiers.contains(KeyModifiers::CONTROL) {
-        if key == 'd' {
-            return View {
-                selected: (view.selected + page).min(last),
-                ..view
-            };
-        }
-
-        if key == 'u' {
-            return View {
-                selected: view.selected.saturating_sub(page),
-                ..view
-            };
-        }
-
-        return view;
+    match (key, modifiers.contains(KeyModifiers::CONTROL)) {
+        ('d', true) => select(view, (view.selected + page).min(last)),
+        ('u', true) => select(view, view.selected.saturating_sub(page)),
+        ('j', false) => select(view, (view.selected + 1).min(last)),
+        ('k', false) => select(view, view.selected.saturating_sub(1)),
+        ('g', false) => select(view, 0),
+        ('G', false) => select(view, last),
+        ('l', false) => shift(view, view.offset + 1),
+        ('h', false) => shift(view, view.offset.saturating_sub(1)),
+        _ => view,
     }
-
-    if key == 'j' {
-        return View {
-            selected: (view.selected + 1).min(last),
-            ..view
-        };
-    }
-
-    if key == 'k' {
-        return View {
-            selected: view.selected.saturating_sub(1),
-            ..view
-        };
-    }
-
-    if key == 'g' {
-        return View { selected: 0, ..view };
-    }
-
-    if key == 'G' {
-        return View { selected: last, ..view };
-    }
-
-    if key == 'l' {
-        return View {
-            offset: view.offset + 1,
-            ..view
-        };
-    }
-
-    if key == 'h' {
-        return View {
-            offset: view.offset.saturating_sub(1),
-            ..view
-        };
-    }
-
-    view
 }
 
 pub fn fit(view: View, len: usize, height: usize, max_offset: usize) -> View {
