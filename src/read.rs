@@ -22,6 +22,8 @@ const FIRST_BATCH: usize = 256;
 const BATCH: usize = 4096;
 const MAX_DIFF_LINES: usize = 10_000;
 const TRUNCATED: &str = "diff truncated at 10,000 lines";
+const MAX_LINE_BYTES: u64 = 64 * 1024;
+const LINE_CUT: &str = "… [line truncated]";
 const WAIT_POLL: Duration = Duration::from_millis(5);
 
 pub enum Loaded {
@@ -59,13 +61,40 @@ enum Streamed {
     Gone,
 }
 
+fn discard_line(reader: &mut impl BufRead) -> io::Result<bool> {
+    let mut discarded = false;
+    loop {
+        let buffer = reader.fill_buf()?;
+        if buffer.is_empty() {
+            return Ok(discarded);
+        }
+
+        let Some(end) = buffer.iter().position(|&byte| byte == b'\n') else {
+            discarded = true;
+            let length = buffer.len();
+            reader.consume(length);
+
+            continue;
+        };
+        discarded |= end > 0;
+        reader.consume(end + 1);
+
+        return Ok(discarded);
+    }
+}
+
 fn next_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     let mut line = Vec::new();
-    if reader.read_until(b'\n', &mut line)? == 0 {
+    if reader.by_ref().take(MAX_LINE_BYTES).read_until(b'\n', &mut line)? == 0 {
         return Ok(None);
     }
 
-    Ok(Some(String::from_utf8_lossy(&line).trim_end_matches('\n').to_string()))
+    let mut text = String::from_utf8_lossy(&line).trim_end_matches('\n').to_string();
+    if line.last() != Some(&b'\n') && discard_line(reader)? {
+        text.push_str(LINE_CUT);
+    }
+
+    Ok(Some(text))
 }
 
 fn stream_batches<T>(stdout: impl Read, limit: usize, parse: impl Fn(String) -> Option<T>, send: impl Fn(Vec<T>) -> bool) -> Streamed {
