@@ -3,9 +3,9 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    draw::{panel_columns, panel_diff_rows, reveal_offset},
+    draw::{max_offset, panel_columns, panel_diff_rows, reveal_offset},
     history::History,
-    panel::{Panel, receive, scroll, scroll_sideways},
+    panel::{Panel, fit_panel, receive, scroll, scroll_sideways},
     read::Shown,
     search::{Search, complete, next_after, previous_before, scan},
     slide::{self, Slide, start},
@@ -134,6 +134,20 @@ pub fn fit(view: View, len: usize, height: usize, max_offset: usize) -> View {
         top,
         offset: view.offset.min(max_offset),
     }
+}
+
+pub fn fit_session(session: Session, history: &History, terminal_width: usize, terminal_height: usize) -> Session {
+    let view = fit(
+        session.view,
+        history.len(),
+        list_height(terminal_height),
+        max_offset(history.max_lanes(), terminal_width),
+    );
+    let panel = session
+        .panel
+        .map(|panel| Box::new(fit_panel(*panel, panel_diff_rows(terminal_height), panel_columns(terminal_width))));
+
+    Session { view, panel, ..session }
 }
 
 pub fn follow(before: View, after: View, node_offset: usize) -> View {
