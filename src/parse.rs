@@ -87,6 +87,9 @@ pub fn parse_commit(line: &str) -> Option<Commit> {
         refs: parse_refs(refs),
         time: time.parse().unwrap_or(0),
         author: author.to_string(),
-        subject: subject.to_string(),
+        subject: subject.replace('\t', " "),
     })
 }
+
+#[cfg(test)]
+mod tests;
