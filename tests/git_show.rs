@@ -226,3 +226,17 @@ fn does_not_run_the_signature_program_a_repository_sets_when_showing_a_signed_co
     assert!(!witness.exists());
     assert!(matches!(events.last(), Some(Shown::Done)));
 }
+
+#[test]
+fn cuts_a_line_of_a_diff_at_64_kb_and_says_so() {
+    let dir = repository_with_file(&[b"a".repeat(200_000), b"\n".to_vec()].concat());
+    let events = collect_within(start_show(dir.path(), &head_hash(&dir)).unwrap().events, Duration::from_secs(10));
+
+    let lines = shown_lines(&events);
+
+    let cut: Vec<_> = lines.iter().filter(|line| line.starts_with("+aaa")).collect();
+    assert_eq!(cut.len(), 1);
+    assert!(cut[0].ends_with("[line truncated]"));
+    assert!(lines.iter().all(|line| line.len() < 65_600));
+    assert!(matches!(events.last(), Some(Shown::Done)));
+}

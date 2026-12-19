@@ -597,3 +597,21 @@ fn a_detached_head_outside_any_branch_stays_in_the_history() {
 
     assert_eq!(subjects_of(dir.path(), &[]), ["loose", "first"]);
 }
+
+#[test]
+fn cuts_a_commit_subject_at_64_kb_and_says_so() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    std::fs::write(dir.path().join("message"), "a".repeat(200_000)).unwrap();
+    dir.git(&["commit", "-q", "--allow-empty", "-F", "message"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "after"]);
+    let reader = start(dir.path(), &[]).unwrap();
+
+    let events = collect_within(reader.events, Duration::from_secs(10));
+
+    let subjects: Vec<_> = commits_of(events).into_iter().map(|commit| commit.subject).collect();
+    assert_eq!(subjects.len(), 2);
+    assert_eq!(subjects[0], "after");
+    assert!(subjects[1].ends_with("[line truncated]"));
+    assert!(subjects[1].len() < 65_600);
+}
