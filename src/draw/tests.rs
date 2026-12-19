@@ -2652,6 +2652,14 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
 }
 
 #[test]
+fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
+    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
+
+    assert_eq!(buffer[(40, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 8)].fg, SUBTEXT);
+}
+
+#[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
@@ -2678,6 +2686,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
         "- removed",
         " -removed too",
         "  same",
+        "  - item",
     ]);
 
     assert_eq!(buffer[(40, 6)].fg, BLUE);
@@ -2686,6 +2695,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
     assert_eq!(buffer[(40, 9)].fg, RED);
     assert_eq!(buffer[(40, 10)].fg, RED);
     assert_eq!(buffer[(40, 11)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 12)].fg, SUBTEXT);
 }
 
 #[test]
