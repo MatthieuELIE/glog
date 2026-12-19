@@ -1,6 +1,7 @@
 pub mod clipboard;
 pub mod date;
 pub mod draw;
+pub mod geometry;
 pub mod history;
 mod lanes;
 pub mod nav;

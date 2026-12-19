@@ -9,7 +9,8 @@ use ratatui::{
 };
 
 use crate::{
-    draw::{HEADER_ROWS, header_lines, max_offset, panel_diff_rows, render, reveal_offset},
+    draw::{header_lines, render},
+    geometry::{HEADER_ROWS, max_offset, panel_diff_rows, reveal_offset},
     history::History,
     nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, fit_session, press, receive_show, tick},
     parse::parse,
