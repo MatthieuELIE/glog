@@ -42,14 +42,12 @@ fn truncate(text: &str, width: usize) -> String {
     }
 
     let mut kept = String::new();
-    let mut kept_width = 0;
     for character in text.chars() {
-        let character_width = character.width().unwrap_or(0);
-        if kept_width + character_width >= width {
+        kept.push(character);
+        if kept.width() >= width {
+            kept.pop();
             break;
         }
-        kept.push(character);
-        kept_width += character_width;
     }
 
     if width > 0 {
