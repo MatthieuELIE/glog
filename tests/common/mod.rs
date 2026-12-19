@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicU32, Ordering},
@@ -36,6 +37,14 @@ impl TempDir {
             .unwrap();
         assert!(status.success(), "git {args:?} failed");
     }
+}
+
+pub fn trap_script(dir: &Path, witness: &Path) -> PathBuf {
+    let script = dir.join("trap.sh");
+    fs::write(&script, format!("#!/bin/sh\ntouch '{}'\nexit 1\n", witness.display())).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    script
 }
 
 impl Drop for TempDir {

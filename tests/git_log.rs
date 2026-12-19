@@ -480,3 +480,41 @@ fn the_stack_of_a_repository_without_a_remote_default_branch_fails_with_gits_mes
 
     assert!(message.contains("refs/remotes/origin/HEAD"), "{message}");
 }
+
+#[test]
+fn does_not_run_the_signature_program_a_repository_sets() {
+    let dir = TempDir::new();
+    let witness_dir = TempDir::new();
+    let witness = witness_dir.path().join("ran");
+    let script = common::trap_script(witness_dir.path(), &witness);
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "signed"]);
+    let raw = std::process::Command::new("git")
+        .current_dir(dir.path())
+        .args(["cat-file", "commit", "HEAD"])
+        .output()
+        .unwrap()
+        .stdout;
+    let signature = "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n";
+    let signed = String::from_utf8(raw).unwrap().replacen("\n\n", signature, 1);
+    let hashed = std::process::Command::new("git")
+        .current_dir(dir.path())
+        .args(["hash-object", "-t", "commit", "-w", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            std::io::Write::write_all(child.stdin.as_mut().unwrap(), signed.as_bytes())?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    let hash = String::from_utf8(hashed.stdout).unwrap().trim().to_string();
+    dir.git(&["update-ref", "refs/heads/main", &hash]);
+    dir.git(&["config", "log.showSignature", "true"]);
+    dir.git(&["config", "gpg.program", script.to_str().unwrap()]);
+
+    let commits = read_commits(dir.path());
+
+    assert_eq!(commits.len(), 1);
+    assert!(!witness.exists());
+}

@@ -183,11 +183,20 @@ fn repo_name(common_dir: &Path) -> String {
     name.strip_suffix(".git").map(str::to_string).unwrap_or(name)
 }
 
-fn git_line(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+fn git_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .current_dir(dir)
         .env("LC_ALL", "C")
-        .args(args)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "none")
+        .args(args);
+
+    command
+}
+
+fn git_line(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let output = git_command(dir, args)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("cannot run git: {error}"))?;
@@ -216,10 +225,7 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
 }
 
 fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStderr), String> {
-    let mut child = Command::new("git")
-        .current_dir(dir)
-        .env("LC_ALL", "C")
-        .args(args)
+    let mut child = git_command(dir, args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -232,7 +238,7 @@ fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStde
 }
 
 fn log_args(revisions: &[String]) -> Vec<&str> {
-    let mut args = vec!["log", "--topo-order", "--decorate=full", LOG_FORMAT];
+    let mut args = vec!["log", "--no-show-signature", "--topo-order", "--decorate=full", LOG_FORMAT];
     if revisions.is_empty() {
         args.push("--all");
     } else {
@@ -273,7 +279,19 @@ pub fn start(dir: &Path, revisions: &[String]) -> Result<Reader, String> {
 }
 
 pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
-    let (child, stdout, stderr) = spawn_git(dir, &["show", "--no-color", "--stat", "--patch", "--format=%b", hash])?;
+    let (child, stdout, stderr) = spawn_git(
+        dir,
+        &[
+            "show",
+            "--no-show-signature",
+            "--no-textconv",
+            "--no-color",
+            "--stat",
+            "--patch",
+            "--format=%b",
+            hash,
+        ],
+    )?;
     let child = Arc::new(Mutex::new(child));
     let stopped = Arc::new(AtomicBool::new(false));
     let (sender, events) = channel();

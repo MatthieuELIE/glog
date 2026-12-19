@@ -150,3 +150,39 @@ fn reads_the_first_batch_of_256_lines_then_the_rest() {
     assert_eq!(sizes[0], 256);
     assert!(sizes.len() > 1);
 }
+
+#[test]
+fn does_not_run_the_textconv_program_a_repository_sets_and_shows_the_raw_diff() {
+    let dir = repository_with_file(b"one\n");
+    let witness_dir = TempDir::new();
+    let witness = witness_dir.path().join("ran");
+    let script = common::trap_script(witness_dir.path(), &witness);
+    fs::write(dir.path().join(".gitattributes"), "* diff=x\n").unwrap();
+    dir.git(&["config", "diff.x.textconv", script.to_str().unwrap()]);
+    fs::write(dir.path().join("f.txt"), b"one\ntwo\n").unwrap();
+    dir.git(&["commit", "-q", "-a", "-m", "second"]);
+
+    let events = shown(dir.path(), &head_hash(dir.path()));
+
+    assert!(!witness.exists());
+    assert!(shown_lines(&events).iter().any(|line| line == "+two"));
+}
+
+#[test]
+fn does_not_fetch_a_missing_blob_nor_run_the_upload_pack_program() {
+    let source = repository_with_file(b"one\n");
+    source.git(&["config", "uploadpack.allowFilter", "true"]);
+    source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    let clone = TempDir::new();
+    let url = format!("file://{}", source.path().display());
+    clone.git(&["clone", "-q", "--no-checkout", "--filter=blob:none", &url, "."]);
+    let witness_dir = TempDir::new();
+    let witness = witness_dir.path().join("ran");
+    let script = common::trap_script(witness_dir.path(), &witness);
+    clone.git(&["config", "remote.origin.uploadpack", script.to_str().unwrap()]);
+
+    let events = shown(clone.path(), &head_hash(clone.path()));
+
+    assert!(!witness.exists());
+    assert!(matches!(events.last(), Some(Shown::Failed(_))));
+}
