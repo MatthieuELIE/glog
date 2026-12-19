@@ -255,7 +255,16 @@ fn main() -> ExitCode {
     }
 
     let now = clock_seconds();
-    let result = ratatui::run(|terminal| event_loop(terminal, &reader, &mut history, &identity, now));
+    let mut terminal = match ratatui::try_init() {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            reader.stop();
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = event_loop(&mut terminal, &reader, &mut history, &identity, now);
+    ratatui::restore();
     reader.stop();
 
     match result {
