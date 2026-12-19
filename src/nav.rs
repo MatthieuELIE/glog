@@ -307,7 +307,7 @@ fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: 
     }
 
     if matches!(key.code, KeyCode::Esc | KeyCode::Enter) && session.panel.is_some() {
-        let slide = start(session.slide.take(), false, session.panel.take());
+        let slide = start(session.slide.take(), session.panel.take());
 
         return Step::Continue(
             Session {
@@ -328,7 +328,7 @@ fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: 
         return Step::Continue(
             Session {
                 panel: Some(Box::new(Panel::new(session.view.selected))),
-                slide: Some(start(session.slide, true, None)),
+                slide: Some(start(session.slide, None)),
                 ..session
             },
             vec![Effect::Show(hash)],
