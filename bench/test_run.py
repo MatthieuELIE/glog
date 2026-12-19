@@ -1,0 +1,48 @@
+import unittest
+
+import run
+
+
+def measure(latencies_ms=(1.0,), timed_out=False, searches=(), panel=()):
+    return run.Measure(1.0, 1.0, list(latencies_ms), timed_out, 1.0, list(searches), list(panel))
+
+
+class DeadKeys(unittest.TestCase):
+    def test_a_key_that_got_no_frame_fails_whatever_its_key_group_and_a_slow_key_does_not(self):
+        slow = measure(latencies_ms=[500.0], searches=[("Enter", 900.0)], panel=[("J", 900.0)])
+        self.assertEqual(run.dead_keys(slow), [])
+
+        failures = run.dead_keys(measure(timed_out=True, searches=[("n", None)], panel=[("K", None)]))
+
+        self.assertEqual(len(failures), 3)
+        self.assertIn("key latency", failures[0])
+        self.assertIn("search key n got no frame", failures[1])
+        self.assertIn("panel key K got no frame", failures[2])
+
+
+class FailuresOf(unittest.TestCase):
+    def test_without_check_a_dead_key_fails(self):
+        failures = run.failures_of(measure(searches=[("n", None)]), False)
+
+        self.assertEqual(len(failures), 1)
+        self.assertIn("search key n got no frame", failures[0])
+
+    def test_without_check_a_slow_key_does_not_fail(self):
+        slow = measure(latencies_ms=[500.0], searches=[("Enter", 900.0)], panel=[("J", 900.0)])
+
+        self.assertEqual(run.failures_of(slow, False), [])
+
+    def test_with_check_a_slow_key_fails_on_budget(self):
+        failures = run.failures_of(measure(latencies_ms=[500.0]), True)
+
+        self.assertEqual(failures, [f"p95 key latency over {run.LATENCY_BUDGET_MS} ms"])
+
+    def test_with_check_a_dead_key_fails_once(self):
+        failures = run.failures_of(measure(searches=[("n", None)]), True)
+
+        self.assertEqual(len(failures), 1)
+        self.assertIn("search key n got no frame", failures[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
