@@ -186,3 +186,19 @@ fn does_not_fetch_a_missing_blob_nor_run_the_upload_pack_program() {
     assert!(!witness.exists());
     assert!(matches!(events.last(), Some(Shown::Failed(_))));
 }
+
+#[test]
+fn does_not_run_the_signature_program_a_repository_sets_when_showing_a_signed_commit() {
+    let dir = TempDir::new();
+    let witness_dir = TempDir::new();
+    let witness = witness_dir.path().join("ran");
+    let script = common::trap_script(witness_dir.path(), &witness);
+    let hash = common::signed_commit(&dir);
+    dir.git(&["config", "log.showSignature", "true"]);
+    dir.git(&["config", "gpg.program", script.to_str().unwrap()]);
+
+    let events = shown(dir.path(), &hash);
+
+    assert!(!witness.exists());
+    assert!(matches!(events.last(), Some(Shown::Done)));
+}
