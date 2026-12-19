@@ -244,6 +244,7 @@ fn revision_args(revisions: &[String]) -> Vec<&str> {
 
     let mut args = vec!["--end-of-options"];
     args.extend(revisions.iter().map(String::as_str));
+    args.push("--");
 
     args
 }

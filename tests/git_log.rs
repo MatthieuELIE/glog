@@ -496,3 +496,41 @@ fn does_not_run_the_signature_program_a_repository_sets() {
     assert_eq!(commits.len(), 1);
     assert!(!witness.exists());
 }
+
+fn repository_with_a_branch_named_like_a_folder() -> TempDir {
+    let dir = repository_with_a_remote_default_branch();
+    std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+    std::fs::write(dir.path().join("docs").join("a.md"), "a").unwrap();
+    std::fs::write(dir.path().join("README.md"), "readme").unwrap();
+    dir.git(&["switch", "-q", "-c", "docs", "origin/main"]);
+    commit(&dir, "d1");
+
+    dir
+}
+
+#[test]
+fn a_branch_named_like_a_folder_opens() {
+    let dir = repository_with_a_branch_named_like_a_folder();
+
+    assert_eq!(subjects_of(dir.path(), &["docs", "^origin/main"]), ["d1"]);
+}
+
+#[test]
+fn the_stack_of_a_branch_named_like_a_folder_opens() {
+    let dir = repository_with_a_branch_named_like_a_folder();
+
+    assert_eq!(stack_subjects(dir.path(), "docs"), ["d1"]);
+}
+
+#[test]
+fn a_file_name_is_not_a_revision_and_fails_with_gits_message() {
+    let dir = repository_with_a_branch_named_like_a_folder();
+
+    let events = events_of(dir.path(), &["README.md"]);
+
+    let Some(Loaded::Failed(message)) = events.last() else {
+        panic!("expected Failed");
+    };
+    assert!(message.contains("bad revision 'README.md'"), "{message}");
+    assert!(commits_of(events).is_empty());
+}

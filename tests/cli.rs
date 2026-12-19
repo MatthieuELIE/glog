@@ -220,6 +220,28 @@ fn a_repository_without_commit_keeps_its_own_message_with_a_filter() {
     assert!(!String::from_utf8_lossy(&output.stderr).contains("no commits match"));
 }
 
+#[test]
+fn a_file_name_fails_with_gits_message_and_no_screen() {
+    let dir = two_branch_repository();
+    std::fs::write(dir.path().join("README.md"), "readme").unwrap();
+
+    let output = run_in(&dir, &["README.md"]);
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("fatal: bad revision 'README.md'"));
+}
+
+#[test]
+fn a_repository_without_commit_fails_with_gits_bad_revision_for_head() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q"]);
+
+    let output = run_in(&dir, &["HEAD"]);
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("fatal: bad revision 'HEAD'"));
+}
+
 fn repository_with_a_remote_default_branch() -> TempDir {
     let dir = two_branch_repository();
     dir.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
