@@ -1,14 +1,11 @@
 exclude_re = [
-    # event_loop reads key events from the terminal through crossterm: neither seam reaches it, since the Seam 2 tests run the binary without a tty.
-    'src/main\.rs:116:5: replace event_loop -> io::Result<\(\)> with Ok\(\(\)\)',
-    # clock_seconds reads the wall clock, and only event_loop uses its value: no seam reaches it without a tty, and the draw tests pass a fixed now instead.
-    'src/main\.rs:27:5: replace clock_seconds -> i64 with ',
     # The low byte of group << 8 is zero, so or-ing a byte into it gives the same bits as xor-ing it.
     'src/clipboard\.rs:7:77: replace \| with \^ in base64',
-    # drain_show, stop_show and run_effects run only once a key opened the panel, and keys come from the terminal through crossterm, which no seam reaches without a tty.
-    'src/main\.rs:\d+:\d+: replace (drain_show|stop_show|run_effects) ',
-    # key_pressed polls and reads key events from the terminal through crossterm, and poll_wait only sets how long it polls: no seam reaches either without a tty.
-    'src/main\.rs:\d+:\d+: .*(key_pressed|poll_wait)',
+    # stop_show only kills a git show that still runs: the pty test's diffs end within milliseconds, so nothing it reads tells a stopped reader from a finished one.
+    'src/main\.rs:70:5: replace stop_show with \(\)',
+    # poll_wait and the && of key_pressed only change how long the loop waits for a key: the screen and the exit code do not show it.
+    'src/main\.rs:76:5: replace poll_wait -> Duration with Default::default\(\)',
+    'src/main\.rs:84:58: replace && with \|\| in key_pressed',
     # git fails without a word only when a signal kills it, which no real repository made by a test provokes.
     'src/read\.rs:\d+:\d+: replace match guard message\.trim\(\)\.is_empty\(\) with false in finish',
     # With a width of 0 the extra ellipsis lands past the end of the area and ratatui clips it, so nothing shown changes.

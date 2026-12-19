@@ -1,6 +1,6 @@
 mod common;
 
-use std::process::Command;
+use std::{os::unix::process::CommandExt, process::Command};
 
 use common::{INHERITED_GIT_VARIABLES, TempDir};
 
@@ -26,14 +26,18 @@ fn glog_in_a_repository_without_commit_fails_with_its_own_message() {
 }
 
 #[test]
-fn glog_in_a_repository_with_a_commit_does_not_report_an_empty_history() {
+fn glog_without_a_terminal_in_a_repository_with_a_commit_fails_with_code_1_and_no_panic() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
     dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
 
     let output = run_in(&dir, &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
 
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("no commits"));
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(!stderr.contains("no commits"), "{stderr}");
+    assert!(!stderr.trim().is_empty());
 }
 
 fn run_outside_a_repository(args: &[&str]) -> std::process::Output {
@@ -163,8 +167,21 @@ fn run_in(dir: &TempDir, args: &[&str]) -> std::process::Output {
     for name in INHERITED_GIT_VARIABLES {
         command.env_remove(name);
     }
+    unsafe {
+        command.pre_exec(|| {
+            if setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+
+            Ok(())
+        });
+    }
 
     command.output().unwrap()
+}
+
+unsafe extern "C" {
+    fn setsid() -> i32;
 }
 
 fn two_branch_repository() -> TempDir {
