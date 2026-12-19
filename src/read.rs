@@ -237,14 +237,20 @@ fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStde
     Ok((child, stdout, stderr))
 }
 
+fn revision_args(revisions: &[String]) -> Vec<&str> {
+    if revisions.is_empty() {
+        return vec!["--all"];
+    }
+
+    let mut args = vec!["--end-of-options"];
+    args.extend(revisions.iter().map(String::as_str));
+
+    args
+}
+
 fn log_args(revisions: &[String]) -> Vec<&str> {
     let mut args = vec!["log", "--no-show-signature", "--topo-order", "--decorate=full", LOG_FORMAT];
-    if revisions.is_empty() {
-        args.push("--all");
-    } else {
-        args.push("--end-of-options");
-        args.extend(revisions.iter().map(String::as_str));
-    }
+    args.extend(revision_args(revisions));
 
     args
 }
