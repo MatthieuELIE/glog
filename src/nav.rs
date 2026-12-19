@@ -263,6 +263,132 @@ pub fn advance(session: Session, key: KeyEvent, history: &History, terminal_widt
     }
 }
 
+fn stay(session: Session) -> Step {
+    Step::Continue(session, Vec::new())
+}
+
+fn close_panel(mut session: Session) -> Step {
+    let slide = start(session.slide.take(), session.panel.take());
+
+    Step::Continue(
+        Session {
+            slide: Some(slide),
+            ..session
+        },
+        vec![Effect::StopShow],
+    )
+}
+
+fn open_panel(session: Session, history: &History) -> Step {
+    let hash = history.full_hash(session.view.selected);
+
+    Step::Continue(
+        Session {
+            panel: Some(Box::new(Panel::new(session.view.selected))),
+            slide: Some(start(session.slide, None)),
+            ..session
+        },
+        vec![Effect::Show(hash)],
+    )
+}
+
+fn clear_search(session: Session) -> Step {
+    stay(Session { search: None, ..session })
+}
+
+fn open_input(session: Session) -> Step {
+    stay(Session {
+        input: Some(String::new()),
+        ..session
+    })
+}
+
+fn copy_hash(session: Session, history: &History) -> Step {
+    let selected = session.view.selected;
+    let notice = format!("copied {}", history.short_hash(selected));
+
+    Step::Continue(
+        Session {
+            notice: Some(notice),
+            ..session
+        },
+        vec![Effect::Copy(history.full_hash(selected))],
+    )
+}
+
+fn scrolls_panel(character: char, control: bool) -> bool {
+    matches!((character, control), ('j' | 'k' | 'g' | 'G' | 'h' | 'l', false) | ('d' | 'u', true))
+}
+
+fn scroll_panel(panel: Panel, character: char, control: bool, terminal_width: usize, terminal_height: usize) -> Panel {
+    let rows = panel_diff_rows(terminal_height);
+
+    match (character, control) {
+        ('j' | 'k', false) => scroll(panel, character == 'j', 1, rows),
+        ('d' | 'u', true) => scroll(panel, character == 'd', page(terminal_height), rows),
+        ('g' | 'G', false) => scroll(panel, character == 'G', usize::MAX, rows),
+        ('h' | 'l', false) => scroll_sideways(panel, character == 'l', SIDEWAYS_STEP, panel_columns(terminal_width)),
+        _ => panel,
+    }
+}
+
+fn move_view(session: Session, character: char, modifiers: KeyModifiers, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
+    let control = modifiers.contains(KeyModifiers::CONTROL);
+    let after = match_jump(&session, character, modifiers).map_or_else(
+        || {
+            press(
+                session.view,
+                list_key(character, session.panel.is_some(), control),
+                modifiers,
+                history.len(),
+                page(terminal_height),
+            )
+        },
+        |selected| View { selected, ..session.view },
+    );
+
+    stay(Session {
+        view: settle(session.view, after, history, terminal_width),
+        ..session
+    })
+}
+
+fn press_character(
+    mut session: Session,
+    character: char,
+    modifiers: KeyModifiers,
+    history: &History,
+    terminal_width: usize,
+    terminal_height: usize,
+) -> Step {
+    let control = modifiers.contains(KeyModifiers::CONTROL);
+
+    if quits(character, modifiers) {
+        return Step::Quit;
+    }
+
+    if character == '/' && !control {
+        return open_input(session);
+    }
+
+    if character == 'y' && !control {
+        return copy_hash(session, history);
+    }
+
+    if scrolls_panel(character, control)
+        && let Some(panel) = session.panel.take()
+    {
+        let panel = Box::new(scroll_panel(*panel, character, control, terminal_width, terminal_height));
+
+        return stay(Session {
+            panel: Some(panel),
+            ..session
+        });
+    }
+
+    move_view(session, character, modifiers, history, terminal_width, terminal_height)
+}
+
 fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: usize, terminal_height: usize) -> Step {
     session.notice = None;
 
@@ -271,122 +397,15 @@ fn step(mut session: Session, key: KeyEvent, history: &History, terminal_width: 
     }
 
     if matches!(key.code, KeyCode::Esc | KeyCode::Enter) && session.panel.is_some() {
-        let slide = start(session.slide.take(), session.panel.take());
-
-        return Step::Continue(
-            Session {
-                slide: Some(slide),
-                ..session
-            },
-            vec![Effect::StopShow],
-        );
+        return close_panel(session);
     }
 
-    if key.code == KeyCode::Esc {
-        return Step::Continue(Session { search: None, ..session }, Vec::new());
+    match key.code {
+        KeyCode::Esc => clear_search(session),
+        KeyCode::Enter => open_panel(session, history),
+        KeyCode::Char(character) => press_character(session, character, key.modifiers, history, terminal_width, terminal_height),
+        _ => stay(session),
     }
-
-    if key.code == KeyCode::Enter {
-        let hash = history.full_hash(session.view.selected);
-
-        return Step::Continue(
-            Session {
-                panel: Some(Box::new(Panel::new(session.view.selected))),
-                slide: Some(start(session.slide, None)),
-                ..session
-            },
-            vec![Effect::Show(hash)],
-        );
-    }
-
-    let KeyCode::Char(character) = key.code else {
-        return Step::Continue(session, Vec::new());
-    };
-
-    if quits(character, key.modifiers) {
-        return Step::Quit;
-    }
-
-    if character == '/' && !key.modifiers.contains(KeyModifiers::CONTROL) {
-        return Step::Continue(
-            Session {
-                input: Some(String::new()),
-                ..session
-            },
-            Vec::new(),
-        );
-    }
-
-    if character == 'y' && !key.modifiers.contains(KeyModifiers::CONTROL) {
-        let selected = session.view.selected;
-        let notice = format!("copied {}", history.short_hash(selected));
-
-        return Step::Continue(
-            Session {
-                notice: Some(notice),
-                ..session
-            },
-            vec![Effect::Copy(history.full_hash(selected))],
-        );
-    }
-
-    let control = key.modifiers.contains(KeyModifiers::CONTROL);
-    let scrolls = match (character, control) {
-        ('j' | 'k', false) => Some((character == 'j', 1)),
-        ('d' | 'u', true) => Some((character == 'd', page(terminal_height))),
-        ('g' | 'G', false) => Some((character == 'G', usize::MAX)),
-        _ => None,
-    };
-
-    if let Some((down, step)) = scrolls
-        && let Some(panel) = session.panel.take()
-    {
-        let panel = Box::new(scroll(*panel, down, step, panel_diff_rows(terminal_height)));
-
-        return Step::Continue(
-            Session {
-                panel: Some(panel),
-                ..session
-            },
-            Vec::new(),
-        );
-    }
-
-    if matches!(character, 'h' | 'l')
-        && !control
-        && let Some(panel) = session.panel.take()
-    {
-        let panel = Box::new(scroll_sideways(*panel, character == 'l', SIDEWAYS_STEP, panel_columns(terminal_width)));
-
-        return Step::Continue(
-            Session {
-                panel: Some(panel),
-                ..session
-            },
-            Vec::new(),
-        );
-    }
-
-    let after = match_jump(&session, character, key.modifiers).map_or_else(
-        || {
-            press(
-                session.view,
-                list_key(character, session.panel.is_some(), control),
-                key.modifiers,
-                history.len(),
-                page(terminal_height),
-            )
-        },
-        |selected| View { selected, ..session.view },
-    );
-
-    Step::Continue(
-        Session {
-            view: settle(session.view, after, history, terminal_width),
-            ..session
-        },
-        Vec::new(),
-    )
 }
 
 #[cfg(test)]
