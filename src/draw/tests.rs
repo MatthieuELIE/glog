@@ -11,7 +11,7 @@ use ratatui::{
 use crate::{
     draw::{HEADER_ROWS, header_lines, max_offset, panel_diff_rows, render, reveal_offset},
     history::History,
-    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, press, receive_show, tick},
+    nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, fit_session, press, receive_show, tick},
     parse::parse,
     read::{Identity, Shown},
 };
@@ -62,6 +62,7 @@ enum Input {
     Commits(String),
     Show(Shown),
     Elapsed(Duration),
+    Resize(u16, u16),
 }
 
 const SLIDE: Duration = Duration::from_millis(1000);
@@ -90,19 +91,14 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
     let mut terminal = Terminal::new(TestBackend::new(width, height + 1)).unwrap();
     let mut session = Session::default();
     let mut effects = Vec::new();
-    let mut frame_after = |session: Session, history: &History| {
-        let view = fit(
-            session.view,
-            history.len(),
-            usize::from(height),
-            max_offset(history.max_lanes(), usize::from(width)),
-        );
-        let session = Session { view, ..session };
+    let (mut width, mut height) = (width, height);
+    let frame_after = |terminal: &mut Terminal<TestBackend>, session: Session, history: &History, width: u16, height: u16| {
+        let session = fit_session(session, history, usize::from(width), usize::from(height) + 1);
         terminal.draw(|frame| render(frame, history, &session, loading, identity, NOW)).unwrap();
 
         session
     };
-    session = frame_after(session, &history);
+    session = frame_after(&mut terminal, session, &history, width, height);
     for input in inputs {
         match input {
             Input::Key(key) => {
@@ -111,6 +107,10 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
                     effects.extend(requested);
                 }
             }
+            Input::Resize(new_width, new_height) => {
+                (width, height) = (*new_width, *new_height);
+                terminal.backend_mut().resize(width, height + 1);
+            }
             Input::Commits(batch) => {
                 parse(batch).into_iter().for_each(|commit| history.push(commit));
                 session = complete_search(session, &history);
@@ -118,10 +118,10 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
             Input::Show(event) => session = receive_show(session, event.clone()),
             Input::Elapsed(time) => session = tick(session, *time),
         }
-        session = frame_after(session, &history);
+        session = frame_after(&mut terminal, session, &history, width, height);
     }
     if !matches!(inputs.last(), Some(Input::Elapsed(_))) {
-        frame_after(tick(session, SLIDE), &history);
+        frame_after(&mut terminal, tick(session, SLIDE), &history, width, height);
     }
 
     (terminal, effects)
@@ -3198,6 +3198,32 @@ fn keeps_the_lane_of_a_commit_whose_parent_is_not_in_the_log_open_to_the_last_ro
     let buffer = draw(&log, 40, 4);
 
     assert_eq!(graph(&buffer, 1, 3), "│ ●");
+}
+
+#[test]
+fn after_g_and_a_taller_terminal_the_panel_shows_a_full_page_and_j_keeps_the_diff_where_it_is() {
+    let lines = numbered(100);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let before = [opened("j"), vec![show(&lines)], typed("G"), vec![Input::Resize(100, 40)]].concat();
+
+    let grown = draw_inputs(&header_log(), 100, 14, &before);
+    let moved = draw_inputs(&header_log(), 100, 14, &[before, typed("j")].concat());
+
+    assert_eq!(text_from(&grown, 5, 40), "line 66");
+    assert_eq!(text_from(&grown, 39, 40), "line 100");
+    assert_eq!(text_from(&moved, 5, 40), "line 66");
+    assert_eq!(text_from(&moved, 39, 40), "line 100");
+}
+
+#[test]
+fn after_a_wider_terminal_l_keeps_the_diff_where_it_is() {
+    let before = [opened("j"), vec![show(&[&alphabet(100)])], typed("llllll"), vec![Input::Resize(150, 14)]].concat();
+
+    let grown = draw_inputs(&header_log(), 100, 14, &before);
+    let moved = draw_inputs(&header_log(), 100, 14, &[before, typed("l")].concat());
+
+    assert_eq!(text_from(&grown, 5, 60), alphabet(100)[10..100]);
+    assert_eq!(text_from(&moved, 5, 60), alphabet(100)[10..100]);
 }
 
 #[test]
