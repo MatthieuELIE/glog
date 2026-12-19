@@ -701,7 +701,7 @@ fn shows_a_detached_head_as_a_bold_light_pill_with_dark_text() {
 fn gives_origin_head_no_badge() {
     let buffer = draw(&badge_log("refs/remotes/origin/HEAD"), 80, 1);
 
-    assert!(!row_text(&buffer, 0).contains('['));
+    assert_eq!(row_text(&buffer, 0), format!("{:<80}", "● aaaaaaa 1d   Ann             subject"));
 }
 
 #[test]

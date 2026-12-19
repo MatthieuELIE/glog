@@ -195,9 +195,9 @@ fn reads_three_hundred_commits_as_a_first_batch_of_256_then_the_rest_then_done()
 
 #[test]
 fn reads_the_commits_after_the_first_batch_in_batches_of_4096() {
-    let dir = commit_repository_of(600);
+    let dir = commit_repository_of(4400);
 
-    assert_eq!(event_sizes(dir.path()), ["256", "344", "done"]);
+    assert_eq!(event_sizes(dir.path()), ["256", "4096", "48", "done"]);
 }
 
 #[test]
