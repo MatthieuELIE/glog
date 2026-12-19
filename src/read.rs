@@ -12,7 +12,8 @@ use std::{
 };
 
 use crate::{
-    history::SHORT_HASH_WIDTH,
+    history::{Identity, SHORT_HASH_WIDTH},
+    panel::Shown,
     parse::{Commit, parse_commit},
 };
 
@@ -25,13 +26,6 @@ const WAIT_POLL: Duration = Duration::from_millis(5);
 
 pub enum Loaded {
     Commits(Vec<Commit>),
-    Done,
-    Failed(String),
-}
-
-#[derive(Clone, Debug)]
-pub enum Shown {
-    Lines(Vec<String>),
     Done,
     Failed(String),
 }
@@ -163,13 +157,6 @@ fn shown(result: Result<(), String>) -> Shown {
         Ok(()) => Shown::Done,
         Err(message) => Shown::Failed(message),
     }
-}
-
-#[derive(Debug, Default)]
-pub struct Identity {
-    pub name: String,
-    pub branch: String,
-    pub filter: String,
 }
 
 fn repo_name(common_dir: &Path) -> String {

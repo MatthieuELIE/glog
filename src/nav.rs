@@ -5,8 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::{
     geometry::{list_height, max_offset, panel_columns, panel_diff_rows, reveal_offset},
     history::History,
-    panel::{Panel, fit_panel, receive, scroll, scroll_sideways},
-    read::Shown,
+    panel::{Panel, Shown, fit_panel, receive, scroll, scroll_sideways},
     search::{Search, complete, next_after, previous_before, scan},
     slide::{self, Slide, start},
 };

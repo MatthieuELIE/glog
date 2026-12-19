@@ -8,6 +8,13 @@ use crate::{
 const CHECKPOINT_EVERY: usize = 1_024;
 pub const SHORT_HASH_WIDTH: usize = 7;
 
+#[derive(Debug, Default)]
+pub struct Identity {
+    pub name: String,
+    pub branch: String,
+    pub filter: String,
+}
+
 fn offset(position: usize) -> u32 {
     u32::try_from(position).unwrap_or(u32::MAX)
 }

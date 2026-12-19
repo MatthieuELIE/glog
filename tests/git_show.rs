@@ -1,7 +1,7 @@
 mod common;
 
 use common::TempDir;
-use glog::read::{Shown, start_show};
+use glog::{panel::Shown, read::start_show};
 use std::{fs, path::Path};
 
 fn head_hash(dir: &TempDir) -> String {
