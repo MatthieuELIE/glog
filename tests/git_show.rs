@@ -228,6 +228,22 @@ fn does_not_run_the_signature_program_a_repository_sets_when_showing_a_signed_co
 }
 
 #[test]
+fn a_git_that_writes_more_than_a_pipe_holds_on_stderr_does_not_block_the_diff() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    let attributes: String = (0..5000).map(|index| format!("*.txt bad/attr{index}\n")).collect();
+    fs::write(dir.path().join(".gitattributes"), attributes).unwrap();
+    fs::write(dir.path().join("f.txt"), b"one\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "subject"]);
+
+    let events = collect_within(start_show(dir.path(), &head_hash(&dir)).unwrap().events, Duration::from_secs(10));
+
+    assert!(shown_lines(&events).iter().any(|line| line == "+one"));
+    assert!(matches!(events.last(), Some(Shown::Done)));
+}
+
+#[test]
 fn cuts_a_line_of_a_diff_at_64_kb_and_says_so() {
     let dir = repository_with_file(&[b"a".repeat(200_000), b"\n".to_vec()].concat());
     let events = collect_within(start_show(dir.path(), &head_hash(&dir)).unwrap().events, Duration::from_secs(10));

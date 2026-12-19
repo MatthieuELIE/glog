@@ -1,13 +1,13 @@
 use std::{
     io::{self, BufRead, BufReader, Read},
     path::Path,
-    process::{Child, ChildStderr, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
-    thread,
+    thread::{self, JoinHandle},
     time::Duration,
 };
 
@@ -23,6 +23,7 @@ const BATCH: usize = 4096;
 const MAX_DIFF_LINES: usize = 10_000;
 const TRUNCATED: &str = "diff truncated at 10,000 lines";
 const MAX_LINE_BYTES: u64 = 64 * 1024;
+const MAX_STDERR_BYTES: u64 = 64 * 1024;
 const LINE_CUT: &str = "… [line truncated]";
 const WAIT_POLL: Duration = Duration::from_millis(5);
 
@@ -157,7 +158,7 @@ fn reap(child: &Mutex<Child>) {
     }
 }
 
-fn last_event<E>(streamed: Streamed, child: &Mutex<Child>, stderr: impl Read, done: fn(Result<(), String>) -> E) -> Option<E> {
+fn last_event<E>(streamed: Streamed, child: &Mutex<Child>, stderr: JoinHandle<io::Result<String>>, done: fn(Result<(), String>) -> E) -> Option<E> {
     match streamed {
         Streamed::Gone => {
             let _ = finish(child, stderr);
@@ -179,7 +180,7 @@ fn last_event<E>(streamed: Streamed, child: &Mutex<Child>, stderr: impl Read, do
 }
 
 fn spawn_reader<E: Send + 'static>(
-    (child, stdout, stderr): (Child, ChildStdout, ChildStderr),
+    (child, stdout, stderr): (Child, ChildStdout, JoinHandle<io::Result<String>>),
     stream: impl FnOnce(ChildStdout, &Sender<E>) -> Streamed + Send + 'static,
     done: fn(Result<(), String>) -> E,
 ) -> Reader<E> {
@@ -202,15 +203,30 @@ fn spawn_reader<E: Send + 'static>(
     Reader { events, child, stopped }
 }
 
-fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Result<(), String> {
-    let mut bytes = Vec::new();
-    if let Err(error) = stderr.read_to_end(&mut bytes) {
-        reap(child);
+fn drain_stderr(mut stderr: impl Read + Send + 'static) -> JoinHandle<io::Result<String>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        (&mut stderr).take(MAX_STDERR_BYTES).read_to_end(&mut bytes)?;
+        io::copy(&mut stderr, &mut io::sink())?;
 
-        return Err(format!("cannot read git errors: {error}"));
-    }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
 
-    let message = String::from_utf8_lossy(&bytes);
+fn finish(child: &Mutex<Child>, stderr: JoinHandle<io::Result<String>>) -> Result<(), String> {
+    let message = match stderr.join() {
+        Ok(Ok(message)) => message,
+        Ok(Err(error)) => {
+            reap(child);
+
+            return Err(format!("cannot read git errors: {error}"));
+        }
+        Err(_) => {
+            reap(child);
+
+            return Err("git reader panicked".to_string());
+        }
+    };
     let status = loop {
         let Ok(waited) = child.lock().map(|mut child| child.try_wait()) else {
             return Err("git reader panicked".to_string());
@@ -296,7 +312,7 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
     })
 }
 
-fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStderr), String> {
+fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, JoinHandle<io::Result<String>>), String> {
     let mut child = git_command(dir, args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -306,7 +322,7 @@ fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStde
     let stdout = child.stdout.take().ok_or("cannot read git output")?;
     let stderr = child.stderr.take().ok_or("cannot read git errors")?;
 
-    Ok((child, stdout, stderr))
+    Ok((child, stdout, drain_stderr(stderr)))
 }
 
 fn revision_args(revisions: &[String]) -> Vec<&str> {
@@ -403,7 +419,7 @@ mod tests {
         let (sender, _events) = channel();
         let streamed = stream_commits(FailsAfterLine { sent: false }, &sender);
 
-        let last = last_event(streamed, &finished_child(), io::empty(), loaded);
+        let last = last_event(streamed, &finished_child(), drain_stderr(io::empty()), loaded);
 
         assert!(matches!(last, Some(Loaded::Failed(message)) if message == "cannot read git output: boom"));
     }
@@ -413,15 +429,24 @@ mod tests {
         let (sender, _events) = channel();
         let streamed = stream_lines(FailsAfterLine { sent: false }, &sender);
 
-        let last = last_event(streamed, &finished_child(), io::empty(), shown);
+        let last = last_event(streamed, &finished_child(), drain_stderr(io::empty()), shown);
 
         assert!(matches!(last, Some(Shown::Failed(message)) if message == "cannot read git output: boom"));
     }
 
     #[test]
     fn a_stderr_read_error_is_reported() {
-        let result = finish(&finished_child(), FailsAtOnce);
+        let result = finish(&finished_child(), drain_stderr(FailsAtOnce));
 
         assert_eq!(result, Err("cannot read git errors: boom".to_string()));
+    }
+
+    #[test]
+    fn a_stderr_of_a_megabyte_is_read_to_its_end_and_only_64_kb_are_kept() {
+        let stderr = io::repeat(b'e').take(1024 * 1024);
+
+        let message = drain_stderr(stderr).join().unwrap().unwrap();
+
+        assert_eq!(message.len(), 64 * 1024);
     }
 }
