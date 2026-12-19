@@ -2,17 +2,10 @@ mod common;
 
 use common::TempDir;
 use glog::read::{Shown, start_show};
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
-fn head_hash(dir: &Path) -> String {
-    let output = Command::new("git")
-        .current_dir(dir)
-        .args(["rev-parse", "HEAD"])
-        .env_remove("GIT_DIR")
-        .output()
-        .unwrap();
-
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
+fn head_hash(dir: &TempDir) -> String {
+    dir.git_output(&["rev-parse", "HEAD"]).trim().to_string()
 }
 
 fn shown(dir: &Path, hash: &str) -> Vec<Shown> {
@@ -43,7 +36,7 @@ fn repository_with_file(content: &[u8]) -> TempDir {
 fn reads_the_body_then_the_files_with_their_counters_then_the_patch_of_a_real_commit() {
     let dir = repository_with_file(b"one\ntwo\n");
 
-    let events = shown(dir.path(), &head_hash(dir.path()));
+    let events = shown(dir.path(), &head_hash(&dir));
 
     let lines = shown_lines(&events);
     let position = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap();
@@ -58,7 +51,7 @@ fn reads_the_body_then_the_files_with_their_counters_then_the_patch_of_a_real_co
 fn replaces_a_byte_that_is_not_utf8() {
     let dir = repository_with_file(b"caf\xe9\n");
 
-    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+    let lines = shown_lines(&shown(dir.path(), &head_hash(&dir)));
 
     assert!(lines.contains(&"+caf\u{fffd}".to_string()));
 }
@@ -76,7 +69,7 @@ fn reads_the_combined_diff_of_a_merge_commit() {
     fs::write(dir.path().join("f.txt"), b"ONE\ntwo\nTHREE\nconflict-free edit\n").unwrap();
     dir.git(&["commit", "-q", "--amend", "-a", "--no-edit"]);
 
-    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+    let lines = shown_lines(&shown(dir.path(), &head_hash(&dir)));
 
     assert!(lines.iter().any(|line| line.starts_with("diff --cc f.txt")));
     assert!(lines.iter().any(|line| line.starts_with("@@@ ")));
@@ -92,7 +85,7 @@ fn repository_of_lines(count: usize) -> TempDir {
 fn stops_at_ten_thousand_lines_and_says_the_diff_is_truncated() {
     let dir = repository_of_lines(10_050);
 
-    let events = shown(dir.path(), &head_hash(dir.path()));
+    let events = shown(dir.path(), &head_hash(&dir));
 
     let lines = shown_lines(&events);
     assert_eq!(lines.len(), 10_001);
@@ -103,10 +96,10 @@ fn stops_at_ten_thousand_lines_and_says_the_diff_is_truncated() {
 #[test]
 fn does_not_truncate_a_diff_of_exactly_ten_thousand_lines() {
     let one = repository_of_lines(1);
-    let overhead = shown_lines(&shown(one.path(), &head_hash(one.path()))).len() - 1;
+    let overhead = shown_lines(&shown(one.path(), &head_hash(&one))).len() - 1;
     let dir = repository_of_lines(10_000 - overhead);
 
-    let lines = shown_lines(&shown(dir.path(), &head_hash(dir.path())));
+    let lines = shown_lines(&shown(dir.path(), &head_hash(&dir)));
 
     assert_eq!(lines.len(), 10_000);
     assert_ne!(lines.last().unwrap(), "diff truncated at 10,000 lines");
@@ -127,7 +120,7 @@ fn an_unknown_hash_ends_with_gits_message() {
 #[test]
 fn stopping_the_reader_closes_the_channel_without_done() {
     let dir = repository_of_lines(50);
-    let reader = start_show(dir.path(), &head_hash(dir.path())).unwrap();
+    let reader = start_show(dir.path(), &head_hash(&dir)).unwrap();
 
     reader.stop();
     let rest: Vec<_> = reader.events.iter().collect();
@@ -139,7 +132,7 @@ fn stopping_the_reader_closes_the_channel_without_done() {
 fn reads_the_first_batch_of_256_lines_then_the_rest() {
     let dir = repository_of_lines(600);
 
-    let sizes: Vec<usize> = shown(dir.path(), &head_hash(dir.path()))
+    let sizes: Vec<usize> = shown(dir.path(), &head_hash(&dir))
         .iter()
         .filter_map(|event| match event {
             Shown::Lines(lines) => Some(lines.len()),
@@ -162,7 +155,7 @@ fn does_not_run_the_textconv_program_a_repository_sets_and_shows_the_raw_diff() 
     fs::write(dir.path().join("f.txt"), b"one\ntwo\n").unwrap();
     dir.git(&["commit", "-q", "-a", "-m", "second"]);
 
-    let events = shown(dir.path(), &head_hash(dir.path()));
+    let events = shown(dir.path(), &head_hash(&dir));
 
     assert!(!witness.exists());
     assert!(shown_lines(&events).iter().any(|line| line == "+two"));
@@ -181,7 +174,7 @@ fn does_not_fetch_a_missing_blob_nor_run_the_upload_pack_program() {
     let script = common::trap_script(witness_dir.path(), &witness);
     clone.git(&["config", "remote.origin.uploadpack", script.to_str().unwrap()]);
 
-    let events = shown(clone.path(), &head_hash(clone.path()));
+    let events = shown(clone.path(), &head_hash(&clone));
 
     assert!(!witness.exists());
     assert!(matches!(events.last(), Some(Shown::Failed(_))));
