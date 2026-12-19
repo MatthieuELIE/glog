@@ -9,9 +9,10 @@ use std::{
 use clap::Parser;
 use glog::{
     clipboard::osc52,
-    draw::{max_offset, render},
+    draw::{max_offset, panel_columns, panel_diff_rows, render},
     history::History,
     nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit, list_height, receive_show, tick},
+    panel::fit_panel,
     read::{Identity, Loaded, Reader, Shown, identity, stack_revisions, start, start_show},
 };
 use ratatui::{
@@ -131,6 +132,13 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
             list_height(usize::from(size.height)),
             max_offset(history.max_lanes(), usize::from(size.width)),
         );
+        session.panel = session.panel.map(|panel| {
+            Box::new(fit_panel(
+                *panel,
+                panel_diff_rows(usize::from(size.height)),
+                panel_columns(usize::from(size.width)),
+            ))
+        });
         terminal.draw(|frame| render(frame, history, &session, &loading, identity, now))?;
 
         if let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? {

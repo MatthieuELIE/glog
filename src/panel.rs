@@ -48,12 +48,30 @@ impl Panel {
     }
 }
 
+fn last_sideways(panel: &Panel, panel_width: usize) -> usize {
+    let widest = panel.lines.iter().map(|line| line.text.width()).max().unwrap_or(0);
+
+    widest.saturating_sub(panel_width)
+}
+
+fn last_scroll(panel: &Panel, diff_height: usize) -> usize {
+    panel.lines.len().saturating_sub(diff_height)
+}
+
+/// Brings the scroll and the sideways offset back inside the bounds the panel's size allows, after the terminal grew.
+pub fn fit_panel(panel: Panel, diff_height: usize, panel_width: usize) -> Panel {
+    Panel {
+        scroll: panel.scroll.min(last_scroll(&panel, diff_height)),
+        sideways: panel.sideways.min(last_sideways(&panel, panel_width)),
+        ..panel
+    }
+}
+
 /// Scrolls the diff `step` columns right or left, never past the first column or the one that puts the widest line's end at the panel's right edge.
 pub fn scroll_sideways(panel: Panel, right: bool, step: usize, panel_width: usize) -> Panel {
-    let widest = panel.lines.iter().map(|line| line.text.width()).max().unwrap_or(0);
     if right {
         return Panel {
-            sideways: panel.sideways.saturating_add(step).min(widest.saturating_sub(panel_width)),
+            sideways: panel.sideways.saturating_add(step).min(last_sideways(&panel, panel_width)),
             ..panel
         };
     }
@@ -86,10 +104,9 @@ pub fn from_column(text: &str, columns: usize) -> String {
 
 /// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.
 pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize) -> Panel {
-    let last = panel.lines.len().saturating_sub(diff_height);
     if down {
         return Panel {
-            scroll: panel.scroll.saturating_add(step).min(last),
+            scroll: panel.scroll.saturating_add(step).min(last_scroll(&panel, diff_height)),
             ..panel
         };
     }
@@ -177,3 +194,6 @@ pub fn receive(panel: Panel, event: Shown) -> Panel {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
