@@ -1,4 +1,39 @@
-use super::{Kind, Line, Panel, fit_panel, scroll, scroll_sideways};
+use super::{Kind, Line, Panel, fit_panel, receive, scroll, scroll_sideways};
+use crate::read::Shown;
+
+fn kinds_of(lines: &[&str]) -> Vec<Kind> {
+    let shown = Shown::Lines(lines.iter().map(|line| line.to_string()).collect());
+
+    receive(Panel::new(0), shown).lines.iter().map(|line| line.kind).collect()
+}
+
+#[test]
+fn a_message_line_starting_like_a_diff_line_keeps_the_context_colour() {
+    let kinds = kinds_of(&["    @@ quoted", "- a bullet", "diff wrapped prose", "diff -u not a header"]);
+
+    assert_eq!(kinds, vec![Kind::Context; 4]);
+}
+
+#[test]
+fn a_simple_diff_after_the_message_keeps_its_colours() {
+    let kinds = kinds_of(&["@@ quoted", "diff --git a/f b/f", "@@ -1 +1 @@", "-old", "+new", " same"]);
+
+    assert_eq!(kinds, vec![Kind::Context, Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Context]);
+}
+
+#[test]
+fn a_combined_diff_keeps_its_colours() {
+    let kinds = kinds_of(&["diff --cc f", "@@@ -1 -1 +1 @@@", "- old", " +new", "++both", "  same"]);
+
+    assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Add, Kind::Context]);
+}
+
+#[test]
+fn a_combined_diff_marked_combined_keeps_its_colours() {
+    let kinds = kinds_of(&["diff --combined f", "@@@ -1 -1 +1 @@@", "--x"]);
+
+    assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove]);
+}
 
 fn panel_of(count: usize, width: usize) -> Panel {
     let lines = (0..count)

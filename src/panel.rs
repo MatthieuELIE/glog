@@ -34,6 +34,8 @@ pub struct Panel {
     pub sideways: usize,
     /// The number of prefix columns of the lines of the current hunk, when inside one.
     hunk_columns: Option<usize>,
+    /// Whether a file header of the diff was received, after which `@@` opens a hunk.
+    in_patch: bool,
 }
 
 impl Panel {
@@ -44,6 +46,7 @@ impl Panel {
             scroll: 0,
             sideways: 0,
             hunk_columns: None,
+            in_patch: false,
         }
     }
 }
@@ -147,12 +150,18 @@ fn changed_kind(prefix: &str) -> Kind {
     Kind::Context
 }
 
-fn classify(text: &str, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
-    if text.starts_with("diff ") {
+fn is_file_header(text: &str) -> bool {
+    ["diff --git ", "diff --cc ", "diff --combined "]
+        .iter()
+        .any(|prefix| text.starts_with(prefix))
+}
+
+fn classify(text: &str, in_patch: bool, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
+    if is_file_header(text) {
         return (Kind::File, None);
     }
 
-    if text.starts_with("@@") {
+    if in_patch && text.starts_with("@@") {
         return (Kind::Hunk, Some(text.chars().take_while(|&character| character == '@').count() - 1));
     }
 
@@ -164,7 +173,8 @@ fn classify(text: &str, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
 }
 
 fn push_line(panel: Panel, text: &str) -> Panel {
-    let (kind, hunk_columns) = classify(text, panel.hunk_columns);
+    let (kind, hunk_columns) = classify(text, panel.in_patch, panel.hunk_columns);
+    let in_patch = panel.in_patch || kind == Kind::File;
     let mut lines = panel.lines;
     lines.push(Line {
         kind,
@@ -173,6 +183,7 @@ fn push_line(panel: Panel, text: &str) -> Panel {
 
     Panel {
         lines,
+        in_patch,
         hunk_columns,
         ..panel
     }
