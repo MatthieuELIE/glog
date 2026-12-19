@@ -320,6 +320,22 @@ fn commits_of(events: Vec<Loaded>) -> Vec<Commit> {
         .collect()
 }
 
+#[test]
+fn reads_each_commit_before_all_its_parents_when_dates_are_shifted() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    fast_import(
+        &dir,
+        "commit refs/heads/main\ncommitter Ann <ann@example.com> 1000000 +0000\ndata 4\nroot\n\n\
+         commit refs/heads/main\nmark :1\ncommitter Ann <ann@example.com> 3000000 +0000\ndata 2\nm1\n\n\
+         commit refs/heads/main\ncommitter Ann <ann@example.com> 900000 +0000\ndata 2\nm2\n\n\
+         commit refs/heads/side\ncommitter Ann <ann@example.com> 2000000 +0000\ndata 2\ns1\nfrom :1\n\n\
+         commit refs/heads/side\ncommitter Ann <ann@example.com> 4000000 +0000\ndata 2\ns2\n\n",
+    );
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["s2", "s1", "m2", "m1", "root"]);
+}
+
 fn subjects_of(dir: &Path, revisions: &[&str]) -> Vec<String> {
     commits_of(events_of(dir, revisions)).into_iter().map(|commit| commit.subject).collect()
 }
