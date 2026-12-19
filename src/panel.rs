@@ -1,8 +1,13 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::read::Shown;
-
 const TAB_STOP: usize = 4;
+
+#[derive(Clone, Debug)]
+pub enum Shown {
+    Lines(Vec<String>),
+    Done,
+    Failed(String),
+}
 
 /// What a line of the diff is, which decides its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,5 +1,5 @@
 use super::{Kind, Line, Panel, fit_panel, receive, scroll, scroll_sideways};
-use crate::read::Shown;
+use crate::panel::Shown;
 
 fn kinds_of(lines: &[&str]) -> Vec<Kind> {
     let shown = Shown::Lines(lines.iter().map(|line| line.to_string()).collect());

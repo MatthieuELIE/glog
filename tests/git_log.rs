@@ -2,9 +2,9 @@ mod common;
 
 use common::TempDir;
 use glog::{
-    history::History,
+    history::{History, Identity},
     parse::{Commit, RefKind},
-    read::{Identity, Loaded, identity, stack_revisions, start},
+    read::{Loaded, identity, stack_revisions, start},
 };
 use std::path::Path;
 

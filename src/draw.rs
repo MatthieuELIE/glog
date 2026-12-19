@@ -12,12 +12,11 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::{
     date::relative,
     geometry::{CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_width, window_width},
-    history::{History, SHORT_HASH_WIDTH},
+    history::{History, Identity, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
     panel::{Kind, Panel, from_column},
     parse::{Ref, RefKind},
-    read::Identity,
     search::{Search, find, find_in_hash},
     slide,
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},

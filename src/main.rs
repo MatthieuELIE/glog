@@ -10,9 +10,10 @@ use clap::Parser;
 use glog::{
     clipboard::osc52,
     draw::render,
-    history::History,
+    history::{History, Identity},
     nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit_session, receive_show, tick},
-    read::{Identity, Loaded, Reader, Shown, identity, stack_revisions, start, start_show},
+    panel::Shown,
+    read::{Loaded, Reader, identity, stack_revisions, start, start_show},
 };
 use ratatui::{
     DefaultTerminal,
