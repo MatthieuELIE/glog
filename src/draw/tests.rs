@@ -1625,6 +1625,24 @@ fn a_tab_in_a_subject_is_drawn_as_a_space() {
 }
 
 #[test]
+fn a_right_to_left_override_in_a_subject_is_drawn_as_its_code_point() {
+    let log = commit("1111111", "", "Ann", "a\u{202e}b");
+
+    let buffer = draw(&log, 80, 1);
+
+    assert!(row_text(&buffer, 0).contains("a<U+202E>b"));
+}
+
+#[test]
+fn a_right_to_left_override_in_an_author_is_drawn_as_its_code_point() {
+    let log = commit("1111111", "", "A\u{202e}nn", "subject");
+
+    let buffer = draw(&log, 80, 1);
+
+    assert!(row_text(&buffer, 0).contains("A<U+202E>nn"));
+}
+
+#[test]
 fn a_search_finds_a_subject_with_a_tab_as_it_is_displayed() {
     let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "a\tb")].join("\n");
 
@@ -2766,6 +2784,25 @@ fn two_tabs_on_one_line_each_fill_up_to_the_next_multiple_of_four() {
     let buffer = panel_with(&["+\tx\ty"]);
 
     assert_eq!(text_from(&buffer, 5, 40), "+   x   y");
+}
+
+#[test]
+fn an_invisible_format_character_in_a_diff_line_is_drawn_as_its_code_point() {
+    let buffer = panel_with(&["+admin\u{202e} \u{2066}x", "+zw\u{200b}sp", "+bom\u{feff}"]);
+
+    assert_eq!(text_from(&buffer, 5, 40), "+admin<U+202E> <U+2066>x");
+    assert_eq!(text_from(&buffer, 6, 40), "+zw<U+200B>sp");
+    assert_eq!(text_from(&buffer, 7, 40), "+bom<U+FEFF>");
+}
+
+#[test]
+fn a_zero_width_joiner_in_a_diff_line_keeps_a_composed_emoji_whole() {
+    let buffer = panel_with(&["+\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"]);
+
+    let drawn: String = (40..60).map(|x| buffer[(x, 5)].symbol().to_string()).collect();
+
+    assert!(drawn.contains("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"));
+    assert!(!drawn.contains("<U+200D>"));
 }
 
 #[test]

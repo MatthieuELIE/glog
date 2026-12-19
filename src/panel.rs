@@ -1,5 +1,7 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::visible::reveal;
+
 const TAB_STOP: usize = 4;
 
 #[derive(Clone, Debug)]
@@ -108,7 +110,7 @@ pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize) -> Pane
 fn expand_tabs(text: &str) -> String {
     let mut expanded = String::new();
     let mut column = 0;
-    for character in text.chars() {
+    for character in reveal(text).chars() {
         if character == '\t' {
             let fill = TAB_STOP - column % TAB_STOP;
             expanded.push_str(&" ".repeat(fill));
