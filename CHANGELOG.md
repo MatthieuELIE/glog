@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `glog docs` and `glog --stack docs` open a branch named like a folder or a file of the repository, and `glog README.md` fails with git's message instead of showing a graph of the wrong commits.
+- A stash or a git note no longer adds commits to the graph: `glog` shows only the commits of branches, remote branches and tags.
 - When git fails after the screen opens, the first line of its message shows in red on the left of the last row, and the status line keeps the repository, the branch and the position on the right instead of being pushed to the left.
 
 ## [0.1.4] - 2026-11-17

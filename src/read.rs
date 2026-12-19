@@ -239,7 +239,7 @@ fn spawn_git(dir: &Path, args: &[&str]) -> Result<(Child, ChildStdout, ChildStde
 
 fn revision_args(revisions: &[String]) -> Vec<&str> {
     if revisions.is_empty() {
-        return vec!["--all"];
+        return vec!["--exclude=refs/stash", "--exclude=refs/notes/*", "--all"];
     }
 
     let mut args = vec!["--end-of-options"];
