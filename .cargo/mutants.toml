@@ -20,6 +20,6 @@ exclude_re = [
     # A trailing free column left in place widens no row: its width was already counted when the lane ended, and advance trims on its own.
     'src/lanes\.rs:88:9: replace Placer::trim with \(\)',
     # A cut character is wider than the cut by one cell at most, and the cut is a multiple of 4: passed - columns is 1 and passed / columns is 1 too. With passed == columns, nothing is left to fill.
-    'src/panel\.rs:\d+:\d+: replace > with >= in from_column',
-    'src/panel\.rs:\d+:\d+: replace - with / in from_column',
+    'src/draw\.rs:\d+:\d+: replace > with >= in from_column',
+    'src/draw\.rs:\d+:\d+: replace - with / in from_column',
 ]
