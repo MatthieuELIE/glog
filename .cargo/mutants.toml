@@ -1,8 +1,8 @@
 exclude_re = [
     # event_loop reads key events from the terminal through crossterm: neither seam reaches it, since the Seam 2 tests run the binary without a tty.
-    'src/main\.rs:117:5: replace event_loop -> io::Result<\(\)> with Ok\(\(\)\)',
+    'src/main\.rs:116:5: replace event_loop -> io::Result<\(\)> with Ok\(\(\)\)',
     # clock_seconds reads the wall clock, and only event_loop uses its value: no seam reaches it without a tty, and the draw tests pass a fixed now instead.
-    'src/main\.rs:28:5: replace clock_seconds -> i64 with ',
+    'src/main\.rs:27:5: replace clock_seconds -> i64 with ',
     # The low byte of group << 8 is zero, so or-ing a byte into it gives the same bits as xor-ing it.
     'src/clipboard\.rs:7:77: replace \| with \^ in base64',
     # drain_show, stop_show and run_effects run only once a key opened the panel, and keys come from the terminal through crossterm, which no seam reaches without a tty.
