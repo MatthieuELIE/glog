@@ -90,26 +90,6 @@ pub fn scroll_sideways(panel: Panel, right: bool, step: usize, panel_width: usiz
     }
 }
 
-/// What remains of `text` once its first `columns` display columns are cut off, a cut wide character leaving a blank.
-pub fn from_column(text: &str, columns: usize) -> String {
-    let mut passed = 0;
-    let mut rest = String::new();
-    for character in text.chars() {
-        let width = character.width().unwrap_or(0);
-        if passed >= columns {
-            rest.push(character);
-            continue;
-        }
-
-        passed += width;
-        if passed > columns {
-            rest.push_str(&" ".repeat(passed - columns));
-        }
-    }
-
-    rest
-}
-
 /// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.
 pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize) -> Panel {
     if down {

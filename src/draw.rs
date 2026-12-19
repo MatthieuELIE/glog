@@ -15,7 +15,7 @@ use crate::{
     history::{History, Identity, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
-    panel::{Kind, Panel, from_column},
+    panel::{Kind, Panel},
     parse::{Ref, RefKind},
     search::{Search, find, find_in_hash},
     slide,
@@ -57,6 +57,26 @@ fn truncate(text: &str, width: usize) -> String {
     }
 
     kept
+}
+
+/// What remains of `text` once its first `columns` display columns are cut off, a cut wide character leaving a blank.
+fn from_column(text: &str, columns: usize) -> String {
+    let mut passed = 0;
+    let mut rest = String::new();
+    for character in text.chars() {
+        let width = character.width().unwrap_or(0);
+        if passed >= columns {
+            rest.push(character);
+            continue;
+        }
+
+        passed += width;
+        if passed > columns {
+            rest.push_str(&" ".repeat(passed - columns));
+        }
+    }
+
+    rest
 }
 
 fn dim<'a>(spans: impl Iterator<Item = &'a mut Span<'static>>) {
