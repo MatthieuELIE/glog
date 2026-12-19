@@ -2,7 +2,7 @@ mod common;
 
 use std::process::Command;
 
-use common::TempDir;
+use common::{INHERITED_GIT_VARIABLES, TempDir};
 
 #[test]
 fn glog_outside_a_repository_fails_with_gits_message() {
@@ -171,13 +171,13 @@ fn the_readme_key_table_lists_the_keys_of_the_help_in_the_same_order() {
 }
 
 fn run_in(dir: &TempDir, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_glog"))
-        .current_dir(dir.path())
-        .env_remove("GIT_DIR")
-        .stdin(std::process::Stdio::null())
-        .args(args)
-        .output()
-        .unwrap()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_glog"));
+    command.current_dir(dir.path()).stdin(std::process::Stdio::null()).args(args);
+    for name in INHERITED_GIT_VARIABLES {
+        command.env_remove(name);
+    }
+
+    command.output().unwrap()
 }
 
 fn two_branch_repository() -> TempDir {
@@ -284,12 +284,7 @@ fn a_stack_without_a_head_names_the_checked_out_branch() {
 fn a_stack_without_a_head_names_the_short_hash_of_a_detached_head() {
     let dir = repository_with_a_remote_default_branch();
     dir.git(&["switch", "-q", "--detach"]);
-    let hash = Command::new("git")
-        .current_dir(dir.path())
-        .args(["rev-parse", "--short=7", "HEAD"])
-        .output()
-        .unwrap();
-    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = dir.git_output(&["rev-parse", "--short=7", "HEAD"]);
 
     let output = run_in(&dir, &["--stack"]);
 

@@ -27,32 +27,37 @@ impl TempDir {
     }
 
     pub fn git(&self, args: &[&str]) {
-        let status = Command::new("git")
-            .current_dir(&self.0)
-            .args(["-c", "user.name=Ann", "-c", "user.email=ann@example.com"])
-            .args(args)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .status()
-            .unwrap();
+        let status = isolated_git(&self.0).args(args).status().unwrap();
         assert!(status.success(), "git {args:?} failed");
     }
+
+    pub fn git_output(&self, args: &[&str]) -> String {
+        let output = isolated_git(&self.0).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?} failed");
+
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+pub const INHERITED_GIT_VARIABLES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+
+pub fn isolated_git(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(dir).args(["-c", "user.name=Ann", "-c", "user.email=ann@example.com"]);
+    for name in INHERITED_GIT_VARIABLES {
+        command.env_remove(name);
+    }
+
+    command
 }
 
 pub fn signed_commit(dir: &TempDir) -> String {
     dir.git(&["init", "-q", "-b", "main"]);
     dir.git(&["commit", "-q", "--allow-empty", "-m", "signed"]);
-    let raw = Command::new("git")
-        .current_dir(dir.path())
-        .args(["cat-file", "commit", "HEAD"])
-        .output()
-        .unwrap()
-        .stdout;
+    let raw = dir.git_output(&["cat-file", "commit", "HEAD"]);
     let signature = "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n";
-    let signed = String::from_utf8(raw).unwrap().replacen("\n\n", signature, 1);
-    let hashed = Command::new("git")
-        .current_dir(dir.path())
+    let signed = raw.replacen("\n\n", signature, 1);
+    let hashed = isolated_git(dir.path())
         .args(["hash-object", "-t", "commit", "-w", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
