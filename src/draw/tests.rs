@@ -221,6 +221,24 @@ fn truncates_the_message_first_in_a_narrow_terminal() {
 }
 
 #[test]
+fn ends_a_cut_subject_that_starts_with_a_variation_selector_emoji_on_an_ellipsis_within_its_column() {
+    let log = line("1234567890abcdef", "", "", "1913600", "Ann", "♻️ refactor the thing that is far too long");
+
+    let buffer = draw(&log, 40, 1);
+
+    assert_eq!(buffer[(39, 0)].symbol(), "…");
+}
+
+#[test]
+fn ends_a_cut_status_text_that_starts_with_a_variation_selector_emoji_on_an_ellipsis_within_its_room() {
+    let failed = Loading::Failed("♻️ fatal: bad object in the repository history".to_string());
+
+    let buffer = draw_loading(&three_commits(), 21, 4, "", &failed);
+
+    assert_eq!(last_row(&buffer), "♻️  fatal: bad …  1/3 ");
+}
+
+#[test]
 fn colours_hash_and_date_in_overlay_and_text_in_text_and_subtext() {
     let buffer = draw(&two_commits(), 60, 2);
 
