@@ -2025,6 +2025,20 @@ fn the_total_with_an_ellipsis_stays_on_the_right_while_loading_during_a_search()
 }
 
 #[test]
+fn a_search_started_while_loading_counts_each_match_once_after_two_batches() {
+    let inputs = [
+        bob_search(),
+        vec![Input::Commits(commit("ffffffff", "", "Bob", "pushed one"))],
+        vec![Input::Commits(commit("eeeeeeee", "", "Ann", "pushed two"))],
+    ]
+    .concat();
+
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &inputs, &Loading::Reading, &Identity::default());
+
+    assert!(last_row(&buffer).starts_with("/Bob  1/3  "), "{}", last_row(&buffer));
+}
+
+#[test]
 fn the_failure_takes_the_place_of_the_search_on_the_left() {
     let failed = Loading::Failed("fatal: bad".to_string());
 
