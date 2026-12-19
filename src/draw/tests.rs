@@ -2727,6 +2727,21 @@ fn a_tab_fills_the_cells_up_to_the_next_multiple_of_four() {
 }
 
 #[test]
+fn two_tabs_on_one_line_each_fill_up_to_the_next_multiple_of_four() {
+    let buffer = panel_with(&["+\tx\ty"]);
+
+    assert_eq!(text_from(&buffer, 5, 40), "+   x   y");
+}
+
+#[test]
+fn l_replaces_a_wide_character_cut_in_two_by_a_space() {
+    let line = format!("abc\u{5c71}\u{2026}{}", "x".repeat(70));
+    let buffer = draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&[&line])], typed("l")].concat());
+
+    assert_eq!(text_from(&buffer, 5, 40), format!(" \u{2026}{}", "x".repeat(58)));
+}
+
+#[test]
 fn lines_arriving_in_several_batches_are_appended_in_order() {
     let inputs = [opened("j"), vec![show(&["first"]), show(&["second", "third"]), show_done()]].concat();
 
