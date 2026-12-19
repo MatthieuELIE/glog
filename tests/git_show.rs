@@ -48,6 +48,17 @@ fn reads_the_body_then_the_files_with_their_counters_then_the_patch_of_a_real_co
 }
 
 #[test]
+fn emits_no_escape_sequence_when_the_repository_forces_colour() {
+    let dir = repository_with_file(b"one\ntwo\n");
+    dir.git(&["config", "color.ui", "always"]);
+
+    let lines = shown_lines(&shown(dir.path(), &head_hash(&dir)));
+
+    assert!(!lines.iter().any(|line| line.contains('\x1b')));
+    assert!(lines.iter().any(|line| line.contains("+one")));
+}
+
+#[test]
 fn replaces_a_byte_that_is_not_utf8() {
     let dir = repository_with_file(b"caf\xe9\n");
 
