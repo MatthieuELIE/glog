@@ -1,5 +1,5 @@
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
     path::Path,
     process::{Child, ChildStderr, ChildStdout, Command, Stdio},
     sync::{
@@ -53,74 +53,106 @@ fn batch_size(sent: usize) -> usize {
     BATCH
 }
 
-fn stream_commits(stdout: impl Read, events: &Sender<Loaded>) -> bool {
-    let mut lines = BufReader::new(stdout);
-    let mut line = Vec::new();
-    let mut batch = Vec::new();
-    let mut sent = 0;
-
-    loop {
-        line.clear();
-        match lines.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        let text = String::from_utf8_lossy(&line);
-        if let Some(commit) = parse_commit(text.trim_end_matches('\n')) {
-            batch.push(commit);
-        }
-        if batch.len() >= batch_size(sent) {
-            sent += batch.len();
-            if events.send(Loaded::Commits(std::mem::take(&mut batch))).is_err() {
-                return false;
-            }
-        }
-    }
-
-    batch.is_empty() || events.send(Loaded::Commits(batch)).is_ok()
-}
-
 enum Streamed {
     Complete,
     Truncated,
     Gone,
 }
 
-fn stream_lines(stdout: impl Read, events: &Sender<Shown>) -> Streamed {
-    let mut lines = BufReader::new(stdout);
+fn next_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     let mut line = Vec::new();
+    if reader.read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+
+    Ok(Some(String::from_utf8_lossy(&line).trim_end_matches('\n').to_string()))
+}
+
+fn stream_batches<T>(stdout: impl Read, limit: usize, parse: impl Fn(String) -> Option<T>, send: impl Fn(Vec<T>) -> bool) -> Streamed {
+    let mut lines = BufReader::new(stdout);
     let mut batch = Vec::new();
     let mut sent = 0;
 
-    loop {
-        line.clear();
-        match lines.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if sent + batch.len() == MAX_DIFF_LINES {
-            batch.push(TRUNCATED.to_string());
-
-            if events.send(Shown::Lines(batch)).is_err() {
+    while let Ok(Some(line)) = next_line(&mut lines) {
+        if sent + batch.len() == limit {
+            if !batch.is_empty() && !send(batch) {
                 return Streamed::Gone;
             }
 
             return Streamed::Truncated;
         }
-        batch.push(String::from_utf8_lossy(&line).trim_end_matches('\n').to_string());
+        batch.extend(parse(line));
         if batch.len() >= batch_size(sent) {
             sent += batch.len();
-            if events.send(Shown::Lines(std::mem::take(&mut batch))).is_err() {
+            if !send(std::mem::take(&mut batch)) {
                 return Streamed::Gone;
             }
         }
     }
 
-    if batch.is_empty() || events.send(Shown::Lines(batch)).is_ok() {
+    if batch.is_empty() || send(batch) {
         return Streamed::Complete;
     }
 
     Streamed::Gone
+}
+
+fn stream_commits(stdout: impl Read, events: &Sender<Loaded>) -> Streamed {
+    stream_batches(
+        stdout,
+        usize::MAX,
+        |line| parse_commit(&line),
+        |commits| events.send(Loaded::Commits(commits)).is_ok(),
+    )
+}
+
+fn stream_lines(stdout: impl Read, events: &Sender<Shown>) -> Streamed {
+    let send = |lines: Vec<String>| events.send(Shown::Lines(lines)).is_ok();
+
+    match stream_batches(stdout, MAX_DIFF_LINES, Some, send) {
+        Streamed::Truncated if !send(vec![TRUNCATED.to_string()]) => Streamed::Gone,
+        streamed => streamed,
+    }
+}
+
+fn reap(child: &Mutex<Child>) {
+    if let Ok(mut child) = child.lock() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn spawn_reader<E: Send + 'static>(
+    (child, stdout, stderr): (Child, ChildStdout, ChildStderr),
+    stream: impl FnOnce(ChildStdout, &Sender<E>) -> Streamed + Send + 'static,
+    done: fn(Result<(), String>) -> E,
+) -> Reader<E> {
+    let child = Arc::new(Mutex::new(child));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (sender, events) = channel();
+
+    let thread_child = Arc::clone(&child);
+    let thread_stopped = Arc::clone(&stopped);
+    thread::spawn(move || {
+        let last = match stream(stdout, &sender) {
+            Streamed::Gone => {
+                let _ = finish(&thread_child, stderr);
+
+                return;
+            }
+            Streamed::Truncated => {
+                reap(&thread_child);
+
+                done(Ok(()))
+            }
+            Streamed::Complete => done(finish(&thread_child, stderr)),
+        };
+        if !thread_stopped.load(Ordering::SeqCst) {
+            let _ = sender.send(last);
+        }
+    });
+
+    Reader { events, child, stopped }
 }
 
 fn finish(child: &Mutex<Child>, mut stderr: impl Read) -> Result<(), String> {
@@ -254,26 +286,13 @@ pub fn stack_revisions(dir: &Path, head: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn start(dir: &Path, revisions: &[String]) -> Result<Reader, String> {
-    let (child, stdout, stderr) = spawn_git(dir, &log_args(revisions))?;
-    let child = Arc::new(Mutex::new(child));
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (sender, events) = channel();
+    let spawned = spawn_git(dir, &log_args(revisions))?;
 
-    let thread_child = Arc::clone(&child);
-    let thread_stopped = Arc::clone(&stopped);
-    thread::spawn(move || {
-        let listening = stream_commits(stdout, &sender);
-        let last = loaded(finish(&thread_child, stderr));
-        if listening && !thread_stopped.load(Ordering::SeqCst) {
-            let _ = sender.send(last);
-        }
-    });
-
-    Ok(Reader { events, child, stopped })
+    Ok(spawn_reader(spawned, stream_commits, loaded))
 }
 
 pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
-    let (child, stdout, stderr) = spawn_git(
+    let spawned = spawn_git(
         dir,
         &[
             "show",
@@ -286,29 +305,6 @@ pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
             hash,
         ],
     )?;
-    let child = Arc::new(Mutex::new(child));
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (sender, events) = channel();
 
-    let thread_child = Arc::clone(&child);
-    let thread_stopped = Arc::clone(&stopped);
-    thread::spawn(move || {
-        let last = match stream_lines(stdout, &sender) {
-            Streamed::Gone => return,
-            Streamed::Truncated => {
-                if let Ok(mut child) = thread_child.lock() {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
-
-                Shown::Done
-            }
-            Streamed::Complete => shown(finish(&thread_child, stderr)),
-        };
-        if !thread_stopped.load(Ordering::SeqCst) {
-            let _ = sender.send(last);
-        }
-    });
-
-    Ok(Reader { events, child, stopped })
+    Ok(spawn_reader(spawned, stream_lines, shown))
 }
