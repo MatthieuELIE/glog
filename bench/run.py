@@ -109,6 +109,22 @@ def panel_over_budget(timings):
     return failures
 
 
+def dead_keys(measure):
+    failures = []
+    if measure.timed_out:
+        failures.append(f"key latency got no frame within {KEY_TIMEOUT * 1000} ms")
+
+    for name, ms in measure.searches:
+        if ms is None:
+            failures.append(f"search key {name} got no frame within {search.KEY_TIMEOUT * 1000} ms")
+
+    for name, ms in measure.panel:
+        if ms is None:
+            failures.append(f"panel key {name} got no frame within {panel.KEY_TIMEOUT * 1000} ms")
+
+    return failures
+
+
 def over_budget(measure):
     failures = []
     if measure.first_frame_ms >= FIRST_FRAME_BUDGET_MS:
@@ -121,6 +137,14 @@ def over_budget(measure):
         failures.append(f"memory over {MEMORY_BUDGET_MB} MB")
 
     return failures + search_over_budget(measure.searches) + panel_over_budget(measure.panel)
+
+
+def failures_of(measure, check):
+    dead = dead_keys(measure)
+    if not check:
+        return dead
+
+    return list(dict.fromkeys(dead + over_budget(measure)))
 
 
 def press_keys(master, end):
@@ -196,10 +220,9 @@ def main():
     result = measure(repo, args.end)
     print("\n".join(report(result)))
 
-    if args.check:
-        failures = over_budget(result)
-        if failures:
-            sys.exit("\n".join(failures))
+    failures = failures_of(result, args.check)
+    if failures:
+        sys.exit("\n".join(failures))
 
 
 if __name__ == "__main__":
