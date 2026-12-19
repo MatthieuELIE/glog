@@ -204,7 +204,7 @@ fn a_repository_without_commit_keeps_its_own_message_with_a_filter() {
     let output = run_in(&dir, &["HEAD"]);
 
     assert!(!output.status.success());
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("no commits match"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("bad revision 'HEAD'"));
 }
 
 #[test]

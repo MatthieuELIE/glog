@@ -138,6 +138,23 @@ fn rev_parse(dir: &TempDir, rev: &str) -> String {
 }
 
 #[test]
+fn reads_the_author_name_and_date_of_a_commit_whose_committer_differs() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    fast_import(
+        &dir,
+        "commit refs/heads/main\nauthor Ann <ann@example.com> 1000000 +0000\n\
+         committer Bob <bob@example.com> 2000000 +0000\ndata 2\nc1\n\n",
+    );
+
+    let commits = read_commits(dir.path());
+
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].author, "Ann");
+    assert_eq!(commits[0].time, 1_000_000);
+}
+
+#[test]
 fn history_gives_the_full_hash_of_each_commit_even_when_two_share_their_short_hash() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
@@ -178,9 +195,9 @@ fn reads_three_hundred_commits_as_a_first_batch_of_256_then_the_rest_then_done()
 
 #[test]
 fn reads_the_commits_after_the_first_batch_in_batches_of_4096() {
-    let dir = commit_repository_of(600);
+    let dir = commit_repository_of(4400);
 
-    assert_eq!(event_sizes(dir.path()), ["256", "344", "done"]);
+    assert_eq!(event_sizes(dir.path()), ["256", "4096", "48", "done"]);
 }
 
 #[test]
@@ -318,6 +335,22 @@ fn commits_of(events: Vec<Loaded>) -> Vec<Commit> {
             _ => Vec::new(),
         })
         .collect()
+}
+
+#[test]
+fn reads_each_commit_before_all_its_parents_when_dates_are_shifted() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    fast_import(
+        &dir,
+        "commit refs/heads/main\ncommitter Ann <ann@example.com> 1000000 +0000\ndata 4\nroot\n\n\
+         commit refs/heads/main\nmark :1\ncommitter Ann <ann@example.com> 3000000 +0000\ndata 2\nm1\n\n\
+         commit refs/heads/main\ncommitter Ann <ann@example.com> 900000 +0000\ndata 2\nm2\n\n\
+         commit refs/heads/side\ncommitter Ann <ann@example.com> 2000000 +0000\ndata 2\ns1\nfrom :1\n\n\
+         commit refs/heads/side\ncommitter Ann <ann@example.com> 4000000 +0000\ndata 2\ns2\n\n",
+    );
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["s2", "s1", "m2", "m1", "root"]);
 }
 
 fn subjects_of(dir: &Path, revisions: &[&str]) -> Vec<String> {

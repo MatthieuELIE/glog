@@ -701,7 +701,7 @@ fn shows_a_detached_head_as_a_bold_light_pill_with_dark_text() {
 fn gives_origin_head_no_badge() {
     let buffer = draw(&badge_log("refs/remotes/origin/HEAD"), 80, 1);
 
-    assert!(!row_text(&buffer, 0).contains('['));
+    assert_eq!(row_text(&buffer, 0), format!("{:<80}", "● aaaaaaa 1d   Ann             subject"));
 }
 
 #[test]
@@ -2025,6 +2025,20 @@ fn the_total_with_an_ellipsis_stays_on_the_right_while_loading_during_a_search()
 }
 
 #[test]
+fn a_search_started_while_loading_counts_each_match_once_after_two_batches() {
+    let inputs = [
+        bob_search(),
+        vec![Input::Commits(commit("ffffffff", "", "Bob", "pushed one"))],
+        vec![Input::Commits(commit("eeeeeeee", "", "Ann", "pushed two"))],
+    ]
+    .concat();
+
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &inputs, &Loading::Reading, &Identity::default());
+
+    assert!(last_row(&buffer).starts_with("/Bob  1/3  "), "{}", last_row(&buffer));
+}
+
+#[test]
 fn the_failure_takes_the_place_of_the_search_on_the_left() {
     let failed = Loading::Failed("fatal: bad".to_string());
 
@@ -2041,6 +2055,15 @@ fn the_search_input_takes_the_place_of_the_failure_while_typing() {
     let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &typing, &failed, &Identity::default());
 
     assert_eq!(last_row(&buffer), format!("/Bob{}1/5 ", " ".repeat(32)));
+}
+
+#[test]
+fn ctrl_with_a_letter_other_than_c_adds_nothing_to_the_search_input() {
+    let typing = [typed("/a"), ctrl('d', 1), ctrl('u', 1)].concat();
+
+    let buffer = draw_inputs(&bob_on_rows_one_and_three(), 40, 5, &typing);
+
+    assert_eq!(last_row(&buffer), format!("/a{}1/5 ", " ".repeat(34)));
 }
 
 #[test]
@@ -2638,6 +2661,14 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
 }
 
 #[test]
+fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
+    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
+
+    assert_eq!(buffer[(40, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 8)].fg, SUBTEXT);
+}
+
+#[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
@@ -2664,6 +2695,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
         "- removed",
         " -removed too",
         "  same",
+        "  - item",
     ]);
 
     assert_eq!(buffer[(40, 6)].fg, BLUE);
@@ -2672,6 +2704,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
     assert_eq!(buffer[(40, 9)].fg, RED);
     assert_eq!(buffer[(40, 10)].fg, RED);
     assert_eq!(buffer[(40, 11)].fg, SUBTEXT);
+    assert_eq!(buffer[(40, 12)].fg, SUBTEXT);
 }
 
 #[test]
@@ -2691,6 +2724,21 @@ fn a_tab_fills_the_cells_up_to_the_next_multiple_of_four() {
     assert_eq!(text_from(&buffer, 6, 40), "+ab x");
     assert_eq!(text_from(&buffer, 7, 40), "+abcd   x");
     assert_eq!(text_from(&buffer, 8, 40), "\u{e9}   x");
+}
+
+#[test]
+fn two_tabs_on_one_line_each_fill_up_to_the_next_multiple_of_four() {
+    let buffer = panel_with(&["+\tx\ty"]);
+
+    assert_eq!(text_from(&buffer, 5, 40), "+   x   y");
+}
+
+#[test]
+fn l_replaces_a_wide_character_cut_in_two_by_a_space() {
+    let line = format!("abc\u{5c71}\u{2026}{}", "x".repeat(70));
+    let buffer = draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&[&line])], typed("l")].concat());
+
+    assert_eq!(text_from(&buffer, 5, 40), format!(" \u{2026}{}", "x".repeat(58)));
 }
 
 #[test]
