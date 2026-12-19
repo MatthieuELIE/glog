@@ -1616,6 +1616,22 @@ fn the_query_is_a_literal_text() {
 }
 
 #[test]
+fn a_tab_in_a_subject_is_drawn_as_a_space() {
+    let log = commit("1111111", "", "Ann", "a\tb");
+
+    let buffer = draw(&log, 60, 1);
+
+    assert!(row_text(&buffer, 0).contains("a b"));
+}
+
+#[test]
+fn a_search_finds_a_subject_with_a_tab_as_it_is_displayed() {
+    let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "a\tb")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "a b")), vec![1]);
+}
+
+#[test]
 fn a_lowercase_query_ignores_the_case() {
     let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "Fix typo")].join("\n");
 
