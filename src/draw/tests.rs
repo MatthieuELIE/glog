@@ -2058,6 +2058,15 @@ fn the_search_input_takes_the_place_of_the_failure_while_typing() {
 }
 
 #[test]
+fn ctrl_with_a_letter_other_than_c_adds_nothing_to_the_search_input() {
+    let typing = [typed("/a"), ctrl('d', 1), ctrl('u', 1)].concat();
+
+    let buffer = draw_inputs(&bob_on_rows_one_and_three(), 40, 5, &typing);
+
+    assert_eq!(last_row(&buffer), format!("/a{}1/5 ", " ".repeat(34)));
+}
+
+#[test]
 fn ctrl_d_and_ctrl_u_keep_the_same_half_page_during_a_search() {
     let log = twelve_commits();
     let ctrl = |key| Input::Key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
