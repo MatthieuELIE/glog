@@ -20,13 +20,7 @@ fn events_of(dir: &Path, revisions: &[&str]) -> Vec<Loaded> {
 }
 
 fn read_commits(dir: &Path) -> Vec<Commit> {
-    events(dir)
-        .into_iter()
-        .flat_map(|event| match event {
-            Loaded::Commits(commits) => commits,
-            _ => Vec::new(),
-        })
-        .collect()
+    commits_of(events(dir))
 }
 
 #[test]
@@ -277,7 +271,7 @@ fn reads_the_first_seven_characters_of_the_hash_of_a_detached_head() {
     dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
     dir.git(&["tag", "v1"]);
     dir.git(&["checkout", "-q", "--detach"]);
-    let hash = dir.git_output(&["rev-parse", "HEAD"]);
+    let hash = rev_parse(&dir, "HEAD");
 
     assert_eq!(identity_of(dir.path()).branch, hash[..7]);
 }
@@ -384,13 +378,8 @@ fn stack_subjects(dir: &Path, head: &str) -> Vec<String> {
     let revisions = stack_revisions(dir, head).unwrap();
     let reader = start(dir, &revisions).unwrap();
 
-    reader
-        .events
-        .iter()
-        .flat_map(|event| match event {
-            Loaded::Commits(commits) => commits,
-            _ => Vec::new(),
-        })
+    commits_of(reader.events.iter().collect())
+        .into_iter()
         .map(|commit| commit.subject)
         .collect()
 }

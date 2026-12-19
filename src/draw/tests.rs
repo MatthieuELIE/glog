@@ -1066,10 +1066,6 @@ fn three_commits() -> String {
 }
 
 const OVERLAY_COLOR: Color = Color::Rgb(0x6c, 0x70, 0x86);
-const SUBTEXT_COLOR: Color = Color::Rgb(0xa6, 0xad, 0xc8);
-const BASE_COLOR: Color = Color::Rgb(0x1e, 0x1e, 0x2e);
-const TEXT_COLOR: Color = Color::Rgb(0xcd, 0xd6, 0xf4);
-const RED_COLOR: Color = Color::Rgb(0xf3, 0x8b, 0xa8);
 
 fn last_row(buffer: &Buffer) -> String {
     row_text(buffer, buffer.area.height - 1)
@@ -1217,11 +1213,11 @@ fn shows_the_repository_the_branch_and_the_position_right_aligned_two_spaces_apa
 fn draws_the_repository_in_subtext_the_branch_as_a_bold_pill_and_the_position_in_overlay() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
 
-    assert_eq!(buffer[(42, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(42, 4)].fg, SUBTEXT);
     assert_eq!(buffer[(42, 4)].bg, Color::Reset);
     for x in 48..54 {
-        assert_eq!(buffer[(x, 4)].fg, BASE_COLOR, "{x}");
-        assert_eq!(buffer[(x, 4)].bg, TEXT_COLOR, "{x}");
+        assert_eq!(buffer[(x, 4)].fg, BASE, "{x}");
+        assert_eq!(buffer[(x, 4)].bg, TEXT, "{x}");
         assert!(buffer[(x, 4)].modifier.contains(Modifier::BOLD), "{x}");
     }
     assert_eq!(buffer[(56, 4)].fg, OVERLAY_COLOR);
@@ -1263,15 +1259,8 @@ fn shows_the_filter_between_the_repository_and_the_branch() {
     let buffer = draw_identified_loading(60, &Loading::Done, &glog_filtered());
 
     assert_eq!(last_row(&buffer), format!("{}glog  feature ^main   main   1/3 ", " ".repeat(27)));
-    assert_eq!(buffer[(27, 4)].fg, SUBTEXT_COLOR);
-    assert_eq!(buffer[(33, 4)].fg, SUBTEXT_COLOR);
-}
-
-#[test]
-fn leaves_the_status_line_as_it_was_without_a_filter() {
-    let buffer = draw_identified_loading(60, &Loading::Done, &glog_main());
-
-    assert_eq!(last_row(&buffer), format!("{}glog   main   1/3 ", " ".repeat(42)));
+    assert_eq!(buffer[(27, 4)].fg, SUBTEXT);
+    assert_eq!(buffer[(33, 4)].fg, SUBTEXT);
 }
 
 #[test]
@@ -1306,8 +1295,8 @@ fn keeps_the_repository_the_branch_and_the_position_on_the_right_of_the_failure(
     let buffer = draw_identified_loading(60, &failed, &glog_main());
 
     assert_eq!(last_row(&buffer), format!("fatal: bad{}glog   main   1/3 ", " ".repeat(32)));
-    assert_eq!(buffer[(0, 4)].fg, RED_COLOR);
-    assert_eq!(buffer[(42, 4)].fg, SUBTEXT_COLOR);
+    assert_eq!(buffer[(0, 4)].fg, RED);
+    assert_eq!(buffer[(42, 4)].fg, SUBTEXT);
 }
 
 #[test]
@@ -2126,17 +2115,15 @@ fn a_query_that_finds_nothing_shows_no_match_in_red_after_the_query() {
     let buffer = draw_inputs(&five_commits(), 40, 5, &inputs);
 
     assert_eq!(last_row(&buffer), format!("/zzz  no match{}3/5 ", " ".repeat(22)));
-    assert_eq!(buffer[(6, 5)].fg, RED_COLOR);
-    assert_eq!(buffer[(13, 5)].fg, RED_COLOR);
-    assert_eq!(buffer[(1, 5)].fg, TEXT_COLOR);
+    assert_eq!(buffer[(6, 5)].fg, RED);
+    assert_eq!(buffer[(13, 5)].fg, RED);
+    assert_eq!(buffer[(1, 5)].fg, TEXT);
     assert_eq!(highlighted_rows(&buffer), vec![2]);
 }
 
-const YELLOW_COLOR: Color = Color::Rgb(0xf9, 0xe2, 0xaf);
-
 fn marked_text(buffer: &Buffer, y: u16) -> String {
     (0..buffer.area.width)
-        .filter(|&x| buffer[(x, y)].bg == YELLOW_COLOR && buffer[(x, y)].fg == BASE_COLOR)
+        .filter(|&x| buffer[(x, y)].bg == YELLOW && buffer[(x, y)].fg == BASE)
         .map(|x| buffer[(x, y)].symbol().to_string())
         .collect()
 }
@@ -2225,8 +2212,8 @@ fn a_search_marks_the_matching_part_of_a_badge_with_bold_and_underline_keeping_i
         .unwrap();
 
     assert_eq!(underlined_text(&buffer, 0), "ain");
-    assert_ne!(buffer[(x, 0)].bg, YELLOW_COLOR);
-    assert_eq!(buffer[(x, 0)].fg, BASE_COLOR);
+    assert_ne!(buffer[(x, 0)].bg, YELLOW);
+    assert_eq!(buffer[(x, 0)].fg, BASE);
     assert_eq!(underlined_text(&searched(&log, 1, "v1"), 0), "v1");
 }
 
