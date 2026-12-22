@@ -142,13 +142,20 @@ fn follow_keeps_the_view_when_the_selection_did_not_change() {
     assert_eq!(follow(before, after, 7), after);
 }
 
+fn parent_of(index: usize) -> String {
+    if index == 0 {
+        return String::new();
+    }
+
+    format!("{:08x}", index - 1)
+}
+
 fn history_of(count: usize) -> History {
     let mut history = History::default();
     for index in (0..count).rev() {
-        let parents = if index == 0 { String::new() } else { format!("{:08x}", index - 1) };
         let log = [
             format!("{index:08x}"),
-            parents,
+            parent_of(index),
             String::new(),
             "1913600".to_string(),
             "Ann".to_string(),

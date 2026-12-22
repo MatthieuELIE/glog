@@ -1471,10 +1471,18 @@ fn changes_nothing_on_a_graph_that_fits_in_the_window() {
     assert_eq!(graph(&draw_after(&log, 40, 4, "jj"), 2, 5), "│ │ ●");
 }
 
+fn edge(dimmed: bool) -> usize {
+    if dimmed {
+        return 2;
+    }
+
+    0
+}
+
 fn is_revealed(offset: usize, cell: usize, graph_width: usize, window: usize) -> bool {
     let start = offset * 2;
-    let left_edge = if window >= 5 && offset > 0 { 2 } else { 0 };
-    let right_edge = if window >= 5 && start + window < graph_width { 2 } else { 0 };
+    let left_edge = edge(window >= 5 && offset > 0);
+    let right_edge = edge(window >= 5 && start + window < graph_width);
 
     cell >= start + left_edge && cell + right_edge < start + window
 }
@@ -1882,15 +1890,19 @@ fn opening_the_input_keeps_the_list_height_and_the_half_page() {
     assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 12, &half_page)), vec![6]);
 }
 
+fn author_of(row: usize) -> &'static str {
+    if row % 2 == 1 {
+        return "Bob";
+    }
+
+    "Ann"
+}
+
 fn bob_on_rows_one_and_three() -> String {
     ["e", "d", "c", "b", "a"]
         .iter()
         .enumerate()
-        .map(|(row, name)| {
-            let author = if row % 2 == 1 { "Bob" } else { "Ann" };
-
-            commit(&name.repeat(8), "", author, &format!("commit {name}"))
-        })
+        .map(|(row, name)| commit(&name.repeat(8), "", author_of(row), &format!("commit {name}")))
         .collect::<Vec<_>>()
         .join("\n")
 }
