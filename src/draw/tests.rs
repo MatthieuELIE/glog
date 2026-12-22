@@ -9,12 +9,13 @@ use ratatui::{
 };
 
 use crate::{
-    draw::{StatusContext, header_lines, render},
+    draw::{header_lines, render},
     geometry::{HEADER_ROWS, max_offset, panel_diff_rows, reveal_offset},
     history::{History, Identity},
     nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, fit_session, press, receive_show, tick},
     panel::Shown,
     parse::parse,
+    status::StatusContext,
 };
 
 const SEP: &str = "\x1f";
