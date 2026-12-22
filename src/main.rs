@@ -130,20 +130,14 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         last_frame = Instant::now();
         loading = drain(reader, history, loading);
         session = drain_show(&mut show, session);
-        session = complete_search(std::mem::take(&mut session), history);
+        session = complete_search(session, history);
         let size = terminal.size()?;
         session = fit_session(session, history, usize::from(size.width), usize::from(size.height));
         terminal.draw(|frame| render(frame, history, &session, &loading, context, now))?;
 
         if let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? {
             session = tick(session, last_frame.elapsed());
-            match advance(
-                std::mem::take(&mut session),
-                key,
-                history,
-                usize::from(size.width),
-                usize::from(size.height),
-            ) {
+            match advance(session, key, history, usize::from(size.width), usize::from(size.height)) {
                 Step::Continue(next, effects) => {
                     session = run_effects(terminal, effects, &mut show, next)?;
                     last_frame = Instant::now();
