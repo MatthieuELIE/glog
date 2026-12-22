@@ -10,6 +10,30 @@ SEQUENCE = re.compile(rb"\x1b\[([?0-9;]*)([@-~])|\x1b\][^\x07]*\x07|\x1b.")
 INCOMPLETE = re.compile(rb"\x1b(\[[?0-9;]*|\][^\x07]*)?$")
 
 
+def split_unfinished(data):
+    """Split `data` before a trailing escape sequence that is not complete yet."""
+    unfinished = INCOMPLETE.search(data)
+    if unfinished is None:
+        return data, b""
+
+    return data[: unfinished.start()], data[unfinished.start() :]
+
+
+def parameter_number(part):
+    if part.isdigit():
+        return int(part)
+
+    return 0
+
+
+def column_parameter(numbers):
+    """The column of a cursor position sequence, 1 when it gives only the row."""
+    if len(numbers) > 1:
+        return numbers[1]
+
+    return 1
+
+
 class Screen:
     def __init__(self, columns, rows):
         self.columns = columns
@@ -26,10 +50,7 @@ class Screen:
 
     def feed(self, output):
         self.raw += output
-        data = self.pending + output
-        unfinished = INCOMPLETE.search(data)
-        self.pending = data[unfinished.start() :] if unfinished else b""
-        data = data[: unfinished.start()] if unfinished else data
+        data, self.pending = split_unfinished(self.pending + output)
         position = 0
         for match in SEQUENCE.finditer(data):
             self.write(self.decoder.decode(data[position : match.start()]))
@@ -54,11 +75,11 @@ class Screen:
         self.column += 1
 
     def apply(self, parameters, final):
-        numbers = [int(part) if part.isdigit() else 0 for part in parameters.lstrip("?").split(";")]
+        numbers = [parameter_number(part) for part in parameters.lstrip("?").split(";")]
         count = max(numbers[0], 1)
         if final in "Hf":
             self.row = min(max(count - 1, 0), self.rows - 1)
-            self.column = max((numbers[1] if len(numbers) > 1 else 1) - 1, 0)
+            self.column = max(column_parameter(numbers) - 1, 0)
         elif final == "A":
             self.row = max(self.row - count, 0)
         elif final == "B":

@@ -16,10 +16,10 @@ def no_frame(key, timeout):
     return f"{key} got no frame within {timeout * 1000} ms"
 
 
-def key_failure(kind, name, ms, budget, timeout):
+def key_failure(kind, name, ms, budget):
     """The failure of one timed key, or None when it answered under its budget."""
     if ms is None:
-        return no_frame(f"{kind} key {name}", timeout)
+        return no_frame(f"{kind} key {name}", KEY_TIMEOUT)
 
     if ms >= budget:
         return f"{kind} key {name} took {ms:.1f} ms, over {budget} ms"
@@ -27,25 +27,33 @@ def key_failure(kind, name, ms, budget, timeout):
     return None
 
 
-def search_over_budget(timings):
+def key_budget(name):
+    if name == "Enter":
+        return ENTER_BUDGET_MS
+
+    return LATENCY_BUDGET_MS
+
+
+def panel_key_budget(_name):
+    return LATENCY_BUDGET_MS
+
+
+def keys_over_budget(kind, timings, budget_of):
     failures = []
     for name, ms in timings:
-        budget = ENTER_BUDGET_MS if name == "Enter" else LATENCY_BUDGET_MS
-        failure = key_failure("search", name, ms, budget, KEY_TIMEOUT)
+        failure = key_failure(kind, name, ms, budget_of(name))
         if failure is not None:
             failures.append(failure)
 
     return failures
+
+
+def search_over_budget(timings):
+    return keys_over_budget("search", timings, key_budget)
 
 
 def panel_over_budget(timings):
-    failures = []
-    for name, ms in timings:
-        failure = key_failure("panel", name, ms, LATENCY_BUDGET_MS, KEY_TIMEOUT)
-        if failure is not None:
-            failures.append(failure)
-
-    return failures
+    return keys_over_budget("panel", timings, panel_key_budget)
 
 
 def dead_keys(measure):
