@@ -31,13 +31,18 @@ class Measure:
     panel: list[tuple[str, float | None]]
 
 
-def press_keys(master, end):
-    key = b"j"
-    if end:
-        key = b"k"
-        if session.key_latency(master, b"G", budget.KEY_TIMEOUT) is None:
-            return [], True
+def key_after_jump(master, end):
+    """Press G when `end` asks for it: the key to time from there, or None when G got no frame."""
+    if not end:
+        return b"j"
 
+    if session.key_latency(master, b"G", budget.KEY_TIMEOUT) is None:
+        return None
+
+    return b"k"
+
+
+def press_keys(master, key):
     latencies_ms = []
     for _ in range(KEYS):
         latency = session.key_latency(master, key, budget.KEY_TIMEOUT)
@@ -47,6 +52,15 @@ def press_keys(master, end):
         latencies_ms.append(latency * 1000)
 
     return latencies_ms, False
+
+
+def time_moves(master, end):
+    """The latencies of the moves and whether a key got no frame, `G` included."""
+    key = key_after_jump(master, end)
+    if key is None:
+        return [], True
+
+    return press_keys(master, key)
 
 
 def wait_loaded(process, master, start):
@@ -78,7 +92,8 @@ def measure(repo, end):
         wait_loaded(process, master, start)
         loaded_ms = (time.monotonic() - start) * 1000
         session.drain(master, 0.3)
-        latencies_ms, timed_out = press_keys(master, end)
+        latencies_ms, timed_out = time_moves(master, end)
+
         searches = []
         panel_timings = []
         if not end and not timed_out:
