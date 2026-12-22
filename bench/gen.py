@@ -1,19 +1,18 @@
 """Write a git fast-import stream: a main line with regular merges, plus open branches."""
+import itertools
 import random
 import sys
 
 commits, branches = int(sys.argv[1]), int(sys.argv[2])
 random.seed(1)
 out = sys.stdout
-mark = 0
-clock = 1_500_000_000
+marks = itertools.count(1)
 AUTHORS = ["Ada Lovelace", "Linus T", "Grace Hopper", "Jean-Baptiste Emmanuel Zorg"]
 
 
 def commit(ref, parent, merged=None):
-    global mark, clock
-    mark += 1
-    clock += 60
+    mark = next(marks)
+    clock = 1_500_000_000 + 60 * mark
     author = AUTHORS[mark % len(AUTHORS)]
     message = f"feat(scope{mark % 50}): change number {mark} with a subject of ordinary length"
     out.write(f"commit {ref}\nmark :{mark}\n")
