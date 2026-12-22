@@ -11,5 +11,6 @@ pub mod read;
 pub mod search;
 pub mod slide;
 pub mod status;
+mod text;
 mod theme;
 mod visible;

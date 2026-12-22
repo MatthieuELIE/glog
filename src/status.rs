@@ -8,10 +8,10 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    draw::{ELLIPSIS, STATUS_SEPARATOR, truncate},
     history::{History, Identity},
     nav::{Loading, Session},
     search::Search,
+    text::{ELLIPSIS, STATUS_SEPARATOR, truncate},
     theme::{BASE, OVERLAY, RED, SUBTEXT, TEXT},
 };
 

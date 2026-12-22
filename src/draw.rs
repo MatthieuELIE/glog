@@ -20,40 +20,18 @@ use crate::{
     search::{Search, find, find_in_hash},
     slide,
     status::{StatusContext, render_status},
+    text::{STATUS_SEPARATOR, truncate},
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
 const DATE_WIDTH: usize = 4;
 const AUTHOR_WIDTH: usize = 15;
 const SEPARATORS_WIDTH: usize = 4;
-pub(crate) const ELLIPSIS: char = '…';
-pub(crate) const STATUS_SEPARATOR: &str = "  ";
 
 fn pad(text: &str, width: usize) -> String {
     let padding = width.saturating_sub(text.width());
 
     format!("{text}{}", " ".repeat(padding))
-}
-
-pub(crate) fn truncate(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_string();
-    }
-
-    let mut kept = String::new();
-    for character in text.chars() {
-        kept.push(character);
-        if kept.width() >= width {
-            kept.pop();
-            break;
-        }
-    }
-
-    if width > 0 {
-        kept.push(ELLIPSIS);
-    }
-
-    kept
 }
 
 /// What remains of `text` once its first `columns` display columns are cut off, a cut wide character leaving a blank.
