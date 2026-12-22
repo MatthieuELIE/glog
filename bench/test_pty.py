@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -54,13 +55,22 @@ def make_repository(directory, commits):
         git(directory, "commit", "-q", "-m", f"commit {number}")
 
 
-class Glog:
-    """The glog binary run in a pseudo-terminal on a repository of `commits` commits, killed and reaped when the test ends."""
+def commit_long_file(directory, lines):
+    (Path(directory) / "long.txt").write_text("".join(f"long {number}\n" for number in range(1, lines + 1)))
+    git(directory, "add", "long.txt")
+    git(directory, "commit", "-q", "-m", "long diff")
 
-    def __init__(self, test, commits):
+
+class Glog:
+    """The glog binary run in a pseudo-terminal on a repository of `commits` commits, plus one adding `long_diff_lines` lines when not 0, killed and reaped when the test ends."""
+
+    def __init__(self, test, commits, long_diff_lines=0):
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
         make_repository(directory.name, commits)
+        if long_diff_lines:
+            commit_long_file(directory.name, long_diff_lines)
+
         self.process, self.master = session.start(binary, directory.name, COLUMNS, ROWS)
         test.addCleanup(self.close)
         self.screen = screen.Screen(COLUMNS, ROWS)
@@ -83,6 +93,13 @@ class Glog:
 
     def press(self, key):
         os.write(self.master, key)
+
+    def press_until(self, key, pattern):
+        """Press `key` again and again until `pattern` is on the screen, for a key whose effect depends on what has arrived."""
+        deadline = time.monotonic() + TIMEOUT
+        while not screen.wait_for(self.master, self.screen, lambda current: re.search(pattern, current.text()), 0.1):
+            self.test.assertLess(time.monotonic(), deadline, f"no {pattern!r} on the screen:\n{self.screen.text()}")
+            self.press(key)
 
     def quit(self):
         """Press `q`; the exit code, with all the output read."""
@@ -107,6 +124,16 @@ class Keyboard(unittest.TestCase):
 
         glog.press(b"y")
         glog.wait_for_bytes(COPY)
+
+        self.assertEqual(glog.quit(), 0)
+
+    def test_a_diff_longer_than_the_first_batch_scrolls_to_its_last_line(self):
+        glog = Glog(self, 1, long_diff_lines=1000)
+        glog.wait_for("1/2")
+
+        glog.press(ENTER)
+        glog.wait_for(r"\+long 1\b")
+        glog.press_until(b"G", r"\+long 1000\b")
 
         self.assertEqual(glog.quit(), 0)
 
