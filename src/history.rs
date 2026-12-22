@@ -12,7 +12,6 @@ pub const SHORT_HASH_WIDTH: usize = 7;
 pub struct Identity {
     pub name: String,
     pub branch: String,
-    pub filter: String,
 }
 
 fn offset(position: usize) -> u32 {

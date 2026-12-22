@@ -308,7 +308,6 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
     Ok(Identity {
         name: repo_name(Path::new(&common_dir)),
         branch,
-        filter: String::new(),
     })
 }
 

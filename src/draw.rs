@@ -236,13 +236,19 @@ fn pill_label(name: &str) -> String {
     format!(" {name} ")
 }
 
-fn identity_spans(identity: &Identity, width: usize, tail_width: usize) -> Vec<Span<'static>> {
+#[derive(Debug, Default)]
+pub struct StatusContext {
+    pub identity: Identity,
+    pub filter: String,
+}
+
+fn identity_spans(context: &StatusContext, width: usize, tail_width: usize) -> Vec<Span<'static>> {
     let plain = Style::new().fg(SUBTEXT);
     let pill = Style::new().fg(BASE).bg(TEXT).add_modifier(Modifier::BOLD);
     let mut parts = vec![
-        Span::styled(identity.name.clone(), plain),
-        Span::styled(identity.filter.clone(), plain),
-        Span::styled(pill_label(&identity.branch), pill),
+        Span::styled(context.identity.name.clone(), plain),
+        Span::styled(context.filter.clone(), plain),
+        Span::styled(pill_label(&context.identity.branch), pill),
     ];
     parts.retain(|part| !part.content.trim().is_empty());
     while !parts.is_empty() && parts.iter().map(|part| part.width() + STATUS_SEPARATOR.width()).sum::<usize>() + tail_width > width {
@@ -252,12 +258,12 @@ fn identity_spans(identity: &Identity, width: usize, tail_width: usize) -> Vec<S
     parts.into_iter().flat_map(|part| [part, Span::raw(STATUS_SEPARATOR)]).collect()
 }
 
-fn status_line(identity: &Identity, rank: usize, total: usize, loading: &Loading, width: usize, reserved: usize) -> Line<'static> {
+fn status_line(context: &StatusContext, rank: usize, total: usize, loading: &Loading, width: usize, reserved: usize) -> Line<'static> {
     let mut position = format!("{}/{}", thousands(rank), thousands(total));
     if matches!(loading, Loading::Reading) {
         position.push(ELLIPSIS);
     }
-    let mut spans = identity_spans(identity, width, position.width() + STATUS_MARGIN.width() + reserved);
+    let mut spans = identity_spans(context, width, position.width() + STATUS_MARGIN.width() + reserved);
     spans.push(Span::styled(position, Style::new().fg(OVERLAY)));
     spans.push(Span::raw(STATUS_MARGIN));
 
@@ -380,14 +386,14 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
     frame.render_widget(Paragraph::new(lines).style(Style::new().bg(MANTLE)), area);
 }
 
-fn render_status(frame: &mut Frame, status_area: Rect, history: &History, session: &Session, loading: &Loading, identity: &Identity) {
+fn render_status(frame: &mut Frame, status_area: Rect, history: &History, session: &Session, loading: &Loading, context: &StatusContext) {
     let rank = (session.view.selected + 1).min(history.len());
     let left = left_of(session, loading);
     let reserved = left
         .as_ref()
         .filter(|left| left.reserves_room)
         .map_or(0, |left| left.text.width() + counter_width(left) + STATUS_SEPARATOR.width());
-    let status = status_line(identity, rank, history.len(), loading, usize::from(status_area.width), reserved);
+    let status = status_line(context, rank, history.len(), loading, usize::from(status_area.width), reserved);
     if let Some(left) = &left {
         let room = usize::from(status_area.width).saturating_sub(status.width() + STATUS_SEPARATOR.width());
         let line = left_line(left, room);
@@ -438,10 +444,10 @@ fn render_list(frame: &mut Frame, list_area: Rect, history: &History, session: &
     frame.render_widget(List::new(items), list_area);
 }
 
-pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, identity: &Identity, now: i64) {
+pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, context: &StatusContext, now: i64) {
     let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(STATUS_ROWS)]).areas(frame.area());
 
-    render_status(frame, status_area, history, session, loading, identity);
+    render_status(frame, status_area, history, session, loading, context);
     render_list(frame, list_area, history, session, now);
 
     let leaving = session.slide.as_ref().and_then(|slide| slide.leaving.as_deref());

@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    draw::{header_lines, render},
+    draw::{StatusContext, header_lines, render},
     geometry::{HEADER_ROWS, max_offset, panel_diff_rows, reveal_offset},
     history::{History, Identity},
     nav::{Effect, Loading, Session, Step, View, advance, complete_search, fit, fit_session, press, receive_show, tick},
@@ -45,10 +45,10 @@ fn draw_loading(log: &str, width: u16, height: u16, keys: &str, loading: &Loadin
 }
 
 fn draw_loading_chords(log: &str, width: u16, height: u16, keys: &[(char, KeyModifiers)], loading: &Loading) -> Buffer {
-    draw_identified(log, width, height, keys, loading, &Identity::default())
+    draw_identified(log, width, height, keys, loading, &StatusContext::default())
 }
 
-fn draw_identified(log: &str, width: u16, height: u16, keys: &[(char, KeyModifiers)], loading: &Loading, identity: &Identity) -> Buffer {
+fn draw_identified(log: &str, width: u16, height: u16, keys: &[(char, KeyModifiers)], loading: &Loading, identity: &StatusContext) -> Buffer {
     let inputs: Vec<Input> = keys
         .iter()
         .map(|&(key, modifiers)| Input::Key(KeyEvent::new(KeyCode::Char(key), modifiers)))
@@ -69,24 +69,24 @@ enum Input {
 const SLIDE: Duration = Duration::from_millis(1000);
 
 fn draw_inputs(log: &str, width: u16, height: u16, inputs: &[Input]) -> Buffer {
-    draw_inputs_identified(log, width, height, inputs, &Loading::Done, &Identity::default())
+    draw_inputs_identified(log, width, height, inputs, &Loading::Done, &StatusContext::default())
 }
 
-fn draw_inputs_identified(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loading, identity: &Identity) -> Buffer {
+fn draw_inputs_identified(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loading, identity: &StatusContext) -> Buffer {
     replay(log, width, height, inputs, loading, identity).0.backend().buffer().clone()
 }
 
 fn cursor_after(log: &str, width: u16, height: u16, inputs: &[Input]) -> Option<(u16, u16)> {
-    let (mut terminal, _) = replay(log, width, height, inputs, &Loading::Done, &Identity::default());
+    let (mut terminal, _) = replay(log, width, height, inputs, &Loading::Done, &StatusContext::default());
 
     terminal.backend_mut().get_cursor_position().ok().map(|position| (position.x, position.y))
 }
 
 fn effects_after(log: &str, inputs: &[Input]) -> Vec<Effect> {
-    replay(log, 60, 5, inputs, &Loading::Done, &Identity::default()).1
+    replay(log, 60, 5, inputs, &Loading::Done, &StatusContext::default()).1
 }
 
-fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loading, identity: &Identity) -> (Terminal<TestBackend>, Vec<Effect>) {
+fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loading, identity: &StatusContext) -> (Terminal<TestBackend>, Vec<Effect>) {
     let mut history = History::default();
     parse(log).into_iter().for_each(|commit| history.push(commit));
     let mut terminal = Terminal::new(TestBackend::new(width, height + 1)).unwrap();
@@ -1202,22 +1202,24 @@ fn truncates_the_failure_to_the_room_left_by_the_position() {
     assert_eq!(last_row(&buffer), "fatal: bad obj…  1/3 ");
 }
 
-fn glog_main() -> Identity {
-    Identity {
-        name: "glog".to_string(),
-        branch: "main".to_string(),
-        ..Identity::default()
+fn glog_main() -> StatusContext {
+    StatusContext {
+        identity: Identity {
+            name: "glog".to_string(),
+            branch: "main".to_string(),
+        },
+        ..StatusContext::default()
     }
 }
 
-fn glog_filtered() -> Identity {
-    Identity {
+fn glog_filtered() -> StatusContext {
+    StatusContext {
         filter: "feature ^main".to_string(),
         ..glog_main()
     }
 }
 
-fn draw_identified_loading(width: u16, loading: &Loading, identity: &Identity) -> Buffer {
+fn draw_identified_loading(width: u16, loading: &Loading, identity: &StatusContext) -> Buffer {
     draw_identified(&three_commits(), width, 4, &[], loading, identity)
 }
 
@@ -1245,10 +1247,12 @@ fn draws_the_repository_in_subtext_the_branch_as_a_bold_pill_and_the_position_in
 
 #[test]
 fn shows_a_detached_hash_where_the_branch_goes() {
-    let detached = Identity {
-        name: "glog".to_string(),
-        branch: "abc1234".to_string(),
-        ..Identity::default()
+    let detached = StatusContext {
+        identity: Identity {
+            name: "glog".to_string(),
+            branch: "abc1234".to_string(),
+        },
+        ..StatusContext::default()
     };
 
     let buffer = draw_identified_loading(60, &Loading::Reading, &detached);
@@ -1258,10 +1262,12 @@ fn shows_a_detached_hash_where_the_branch_goes() {
 
 #[test]
 fn shows_no_repository_when_its_name_is_only_spaces() {
-    let blank = Identity {
-        name: "   ".to_string(),
-        branch: "main".to_string(),
-        ..Identity::default()
+    let blank = StatusContext {
+        identity: Identity {
+            name: "   ".to_string(),
+            branch: "main".to_string(),
+        },
+        ..StatusContext::default()
     };
 
     assert_eq!(
@@ -1358,7 +1364,7 @@ fn keeps_the_selection_on_the_same_commit_when_more_commits_arrive() {
     let view = fit(press(View::default(), 'j', KeyModifiers::NONE, history.len(), 2), history.len(), 5, 0);
     let session = Session { view, ..Session::default() };
     terminal
-        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &Identity::default(), NOW))
+        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &StatusContext::default(), NOW))
         .unwrap();
     let before = selected_row(terminal.backend().buffer());
 
@@ -1368,7 +1374,7 @@ fn keeps_the_selection_on_the_same_commit_when_more_commits_arrive() {
         ..Session::default()
     };
     terminal
-        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &Identity::default(), NOW))
+        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &StatusContext::default(), NOW))
         .unwrap();
     let buffer = terminal.backend().buffer();
 
@@ -2013,7 +2019,7 @@ fn capital_n_walks_the_matches_of_the_previous_search_after_an_abandoned_input()
     assert_eq!(highlighted_rows(&draw_inputs(&bob_on_rows_one_and_three(), 60, 5, &inputs)), vec![3]);
 }
 
-fn status_after(log: &str, width: u16, inputs: &[Input], identity: &Identity) -> String {
+fn status_after(log: &str, width: u16, inputs: &[Input], identity: &StatusContext) -> String {
     last_row(&draw_inputs_identified(log, width, 5, inputs, &Loading::Done, identity))
 }
 
@@ -2023,7 +2029,7 @@ fn bob_search() -> Vec<Input> {
 
 #[test]
 fn an_active_search_shows_its_query_and_its_rank_on_the_left_of_the_status_line() {
-    let status = status_after(&bob_on_rows_one_and_three(), 40, &bob_search(), &Identity::default());
+    let status = status_after(&bob_on_rows_one_and_three(), 40, &bob_search(), &StatusContext::default());
 
     assert_eq!(status, format!("/Bob  1/2{}2/5 ", " ".repeat(27)));
 }
@@ -2032,7 +2038,7 @@ fn an_active_search_shows_its_query_and_its_rank_on_the_left_of_the_status_line(
 fn the_counter_shows_the_total_alone_when_the_selection_is_not_a_match() {
     let inputs = [bob_search(), typed("j")].concat();
 
-    let status = status_after(&bob_on_rows_one_and_three(), 40, &inputs, &Identity::default());
+    let status = status_after(&bob_on_rows_one_and_three(), 40, &inputs, &StatusContext::default());
 
     assert!(status.starts_with("/Bob  2  "), "{status}");
 }
@@ -2041,7 +2047,7 @@ fn the_counter_shows_the_total_alone_when_the_selection_is_not_a_match() {
 fn the_counter_follows_the_selection_across_the_matches() {
     let inputs = [bob_search(), typed("n")].concat();
 
-    let status = status_after(&bob_on_rows_one_and_three(), 40, &inputs, &Identity::default());
+    let status = status_after(&bob_on_rows_one_and_three(), 40, &inputs, &StatusContext::default());
 
     assert!(status.starts_with("/Bob  2/2  "), "{status}");
 }
@@ -2053,7 +2059,7 @@ fn the_counter_groups_thousands_like_the_position() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    let status = status_after(&log, 60, &searching("same"), &Identity::default());
+    let status = status_after(&log, 60, &searching("same"), &StatusContext::default());
 
     assert!(status.starts_with("/same  2/1,500"), "{status}");
 }
@@ -2085,7 +2091,7 @@ fn the_total_with_an_ellipsis_stays_on_the_right_while_loading_during_a_search()
         5,
         &bob_search(),
         &Loading::Reading,
-        &Identity::default(),
+        &StatusContext::default(),
     );
 
     assert_eq!(last_row(&buffer), format!("/Bob  1/2{}2/5… ", " ".repeat(26)));
@@ -2100,7 +2106,7 @@ fn a_search_started_while_loading_counts_each_match_once_after_two_batches() {
     ]
     .concat();
 
-    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &inputs, &Loading::Reading, &Identity::default());
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &inputs, &Loading::Reading, &StatusContext::default());
 
     assert!(last_row(&buffer).starts_with("/Bob  1/3  "), "{}", last_row(&buffer));
 }
@@ -2109,7 +2115,7 @@ fn a_search_started_while_loading_counts_each_match_once_after_two_batches() {
 fn the_failure_takes_the_place_of_the_search_on_the_left() {
     let failed = Loading::Failed("fatal: bad".to_string());
 
-    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &bob_search(), &failed, &Identity::default());
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &bob_search(), &failed, &StatusContext::default());
 
     assert_eq!(last_row(&buffer), format!("fatal: bad{}2/5 ", " ".repeat(26)));
 }
@@ -2119,7 +2125,7 @@ fn the_search_input_takes_the_place_of_the_failure_while_typing() {
     let failed = Loading::Failed("fatal: bad".to_string());
     let typing = [typed("/"), typed("Bob")].concat();
 
-    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &typing, &failed, &Identity::default());
+    let buffer = draw_inputs_identified(&bob_on_rows_one_and_three(), 40, 5, &typing, &failed, &StatusContext::default());
 
     assert_eq!(last_row(&buffer), format!("/Bob{}1/5 ", " ".repeat(32)));
 }
@@ -2164,9 +2170,9 @@ fn an_abandoned_input_gives_the_left_back_to_the_previous_search() {
     let log = bob_on_rows_one_and_three();
     let abandoned = [bob_search(), typed("/Ann"), vec![press_key(KeyCode::Esc)]].concat();
 
-    let status = status_after(&log, 40, &abandoned, &Identity::default());
+    let status = status_after(&log, 40, &abandoned, &StatusContext::default());
 
-    assert_eq!(status, status_after(&log, 40, &bob_search(), &Identity::default()));
+    assert_eq!(status, status_after(&log, 40, &bob_search(), &StatusContext::default()));
 }
 
 #[test]
@@ -2450,10 +2456,10 @@ fn the_notice_takes_the_place_of_the_search_until_the_next_key() {
     let moved = [copied.clone(), typed("j")].concat();
 
     assert_eq!(
-        status_after(&log, 40, &copied, &Identity::default()),
+        status_after(&log, 40, &copied, &StatusContext::default()),
         format!("copied ddddddd{}2/5 ", " ".repeat(22))
     );
-    assert!(status_after(&log, 40, &moved, &Identity::default()).starts_with("/Bob  2  "));
+    assert!(status_after(&log, 40, &moved, &StatusContext::default()).starts_with("/Bob  2  "));
 }
 
 fn header_log() -> String {
@@ -2544,7 +2550,7 @@ fn the_panel_has_the_mantle_background_on_every_cell_and_no_border() {
 
 #[test]
 fn the_panel_opens_while_the_history_is_still_loading() {
-    let buffer = draw_inputs_identified(&header_log(), 100, 5, &opened("j"), &Loading::Reading, &Identity::default());
+    let buffer = draw_inputs_identified(&header_log(), 100, 5, &opened("j"), &Loading::Reading, &StatusContext::default());
 
     assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
     assert!(last_row(&buffer).ends_with("2/2… "));

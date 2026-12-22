@@ -9,8 +9,8 @@ use std::{
 use clap::Parser;
 use glog::{
     clipboard::osc52,
-    draw::render,
-    history::{History, Identity},
+    draw::{StatusContext, render},
+    history::History,
     nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit_session, receive_show, tick},
     panel::Shown,
     read::{Loaded, Reader, identity, stack_revisions, start, start_show},
@@ -118,7 +118,7 @@ fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>, show: &mut 
     Ok(session)
 }
 
-fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut History, identity: &Identity, now: i64) -> io::Result<()> {
+fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut History, context: &StatusContext, now: i64) -> io::Result<()> {
     let mut session = Session::default();
     let mut loading = Loading::Reading;
     let mut show = None;
@@ -132,7 +132,7 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         session = complete_search(std::mem::take(&mut session), history);
         let size = terminal.size()?;
         session = fit_session(session, history, usize::from(size.width), usize::from(size.height));
-        terminal.draw(|frame| render(frame, history, &session, &loading, identity, now))?;
+        terminal.draw(|frame| render(frame, history, &session, &loading, context, now))?;
 
         if let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? {
             session = tick(session, last_frame.elapsed());
@@ -234,10 +234,10 @@ fn main() -> ExitCode {
         }
     };
 
-    let identity = match identity(Path::new(".")) {
-        Ok(identity) => Identity {
+    let context = match identity(Path::new(".")) {
+        Ok(identity) => StatusContext {
             filter: filter_text(&cli, &identity.branch),
-            ..identity
+            identity,
         },
         Err(message) => {
             reader.stop();
@@ -250,7 +250,7 @@ fn main() -> ExitCode {
     match first_event(&reader) {
         Loaded::Commits(commits) => commits.into_iter().for_each(|commit| history.push(commit)),
         Loaded::Done => {
-            eprintln!("{}", empty_filter_message(&identity.filter));
+            eprintln!("{}", empty_filter_message(&context.filter));
             return ExitCode::FAILURE;
         }
         Loaded::Failed(message) => {
@@ -268,7 +268,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = event_loop(&mut terminal, &reader, &mut history, &identity, now);
+    let result = event_loop(&mut terminal, &reader, &mut history, &context, now);
     ratatui::restore();
     reader.stop();
 
