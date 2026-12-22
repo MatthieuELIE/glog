@@ -177,10 +177,10 @@ fn end_symbol(row: &LaneRow, column: u32) -> Option<(char, u32)> {
     Some((symbol, closing.color))
 }
 
-fn crossing_color(row: &LaneRow, between: impl Fn(u32, u32) -> bool) -> Option<u32> {
+fn crossing_color(row: &LaneRow, column: u32) -> Option<u32> {
     row.junctions
         .iter()
-        .filter(|junction| between(row.node_column.min(junction.column), row.node_column.max(junction.column)))
+        .filter(|junction| row.node_column.min(junction.column) <= column && column < row.node_column.max(junction.column))
         .max_by_key(|junction| std::cmp::Reverse(junction.column.abs_diff(row.node_column)))
         .map(|junction| junction.color)
 }
@@ -188,7 +188,7 @@ fn crossing_color(row: &LaneRow, between: impl Fn(u32, u32) -> bool) -> Option<u
 fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> Cell {
     let column = column_number(index / 2);
     if index % 2 == 1 {
-        let color = crossing_color(row, |from, to| from <= column && column < to);
+        let color = crossing_color(row, column);
 
         return color.map_or(BLANK_CELL, |color| Cell { symbol: '─', color });
     }
@@ -209,7 +209,7 @@ fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> C
         };
     }
 
-    let color = crossing_color(row, |from, to| from < column && column < to);
+    let color = crossing_color(row, column);
 
     color.map_or(BLANK_CELL, |color| Cell { symbol: '─', color })
 }
