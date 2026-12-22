@@ -322,6 +322,14 @@ fn reads_the_name_of_a_branch_without_commit_while_other_refs_have_some() {
 }
 
 #[test]
+fn an_invisible_format_character_in_the_branch_of_head_becomes_its_code_point() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "a\u{202e}b"]);
+
+    assert_eq!(identity_of(dir.path()).branch, "a<U+202E>b");
+}
+
+#[test]
 fn reading_the_identity_outside_a_repository_gives_gits_message() {
     let dir = TempDir::new();
 

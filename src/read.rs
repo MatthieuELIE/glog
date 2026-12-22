@@ -15,6 +15,7 @@ use crate::{
     history::{Identity, SHORT_HASH_WIDTH},
     panel::Shown,
     parse::{Commit, parse_commit},
+    visible::reveal,
 };
 
 const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%D%x1f%at%x1f%an%x1f%s";
@@ -307,7 +308,7 @@ pub fn identity(dir: &Path) -> Result<Identity, String> {
 
     Ok(Identity {
         name: repo_name(Path::new(&common_dir)),
-        branch,
+        branch: reveal(&branch),
     })
 }
 

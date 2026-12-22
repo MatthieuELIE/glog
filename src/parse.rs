@@ -32,10 +32,7 @@ pub fn parse(log: &str) -> Vec<Commit> {
 }
 
 fn named(kind: RefKind, name: &str) -> Ref {
-    Ref {
-        kind,
-        name: name.to_string(),
-    }
+    Ref { kind, name: reveal(name) }
 }
 
 fn local(name: &str) -> Ref {
