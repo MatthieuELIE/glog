@@ -136,11 +136,13 @@ fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loadin
 
         session
     };
+
     session = frame_after(&mut terminal, session, &history, size);
     for input in inputs {
         session = apply(input, session, &mut history, &mut terminal, &mut size, &mut effects);
         session = frame_after(&mut terminal, session, &history, size);
     }
+
     if !matches!(inputs.last(), Some(Input::Elapsed(_))) {
         frame_after(&mut terminal, tick(session, SLIDE), &history, size);
     }

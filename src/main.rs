@@ -124,6 +124,7 @@ fn run_effects(
             Effect::StopShow => stop_show(show.take()),
         }
     }
+
     terminal.backend_mut().flush()?;
 
     Ok((session, show))
@@ -200,6 +201,7 @@ fn receive_first(reader: &Reader, waiting: bool) -> Loaded {
 fn first_event(reader: &Reader) -> Loaded {
     let waiting = io::stderr().is_terminal();
     let event = receive_first(reader, waiting);
+
     if waiting {
         eprint!("\r\x1b[2K");
     }

@@ -196,6 +196,7 @@ fn spawn_reader<E: Send + 'static>(
         let Some(last) = last_event(streamed, &thread_child, stderr, done) else {
             return;
         };
+
         if !thread_stopped.load(Ordering::SeqCst) {
             let _ = sender.send(last);
         }

@@ -164,6 +164,7 @@ pub fn advance(lanes: Columns, row: &LaneRow) -> Columns {
     let mut lanes = row.junctions.iter().fold(lanes, |lanes, junction| {
         with_column(lanes, junction.column, junction.opens.then_some(junction.color))
     });
+
     while lanes.last().is_some_and(Option::is_none) {
         lanes.pop();
     }
