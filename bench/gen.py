@@ -27,16 +27,22 @@ def commit(ref, parent, merged=None):
     return mark
 
 
+def side_branch(main):
+    """A new side branch of two commits for every 20th commit of the main line to merge, or None."""
+    if len(main) <= 10 or len(main) % 20 != 0:
+        return None
+
+    side = main[-5]
+    for _ in range(2):
+        side = commit("refs/heads/side-tmp", side)
+
+    return side
+
+
 main = []
 tip = None
 while len(main) < commits:
-    if len(main) > 10 and len(main) % 20 == 0:
-        side = main[-5]
-        for _ in range(2):
-            side = commit("refs/heads/side-tmp", side)
-        tip = commit("refs/heads/main", tip, side)
-    else:
-        tip = commit("refs/heads/main", tip)
+    tip = commit("refs/heads/main", tip, side_branch(main))
     main.append(tip)
 
 for index in range(branches):
