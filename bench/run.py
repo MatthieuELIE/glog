@@ -49,34 +49,44 @@ def press_keys(master, end):
     return latencies_ms, False
 
 
-def measure(repo, end):
-    start = time.monotonic()
-    process, master = session.start(BINARY, repo, COLUMNS, ROWS)
-    if not session.wait_frame(master, START_TIMEOUT):
-        session.stop(process, master)
-        sys.exit(f"glog drew no frame within {START_TIMEOUT} s")
-
-    first_frame_ms = (time.monotonic() - start) * 1000
+def wait_loaded(process, master, start):
     while session.has_git_child(process):
         if time.monotonic() - start > START_TIMEOUT:
-            session.stop(process, master)
             sys.exit(f"glog was still loading after {START_TIMEOUT} s")
 
         session.drain(master, 0.01)
 
-    loaded_ms = (time.monotonic() - start) * 1000
-    session.drain(master, 0.3)
-    latencies_ms, timed_out = press_keys(master, end)
-    searches = []
-    panel_timings = []
-    if not end and not timed_out:
-        search_keys = [key for query in search.QUERIES for key in search.script(query)]
-        searches = session.play(master, search_keys, budget.KEY_TIMEOUT)
-        if all(ms is not None for _, ms in searches):
-            panel_timings = session.play(master, panel.script(), budget.KEY_TIMEOUT)
 
-    memory_mb = session.memory(process)
-    session.stop(process, master)
+def play_scenarios(master):
+    """Time the searches, then the panel unless a search key got no frame."""
+    search_keys = [key for query in search.QUERIES for key in search.script(query)]
+    searches = session.play(master, search_keys, budget.KEY_TIMEOUT)
+    if any(ms is None for _, ms in searches):
+        return searches, []
+
+    return searches, session.play(master, panel.script(), budget.KEY_TIMEOUT)
+
+
+def measure(repo, end):
+    start = time.monotonic()
+    process, master = session.start(BINARY, repo, COLUMNS, ROWS)
+    try:
+        if not session.wait_frame(master, START_TIMEOUT):
+            sys.exit(f"glog drew no frame within {START_TIMEOUT} s")
+
+        first_frame_ms = (time.monotonic() - start) * 1000
+        wait_loaded(process, master, start)
+        loaded_ms = (time.monotonic() - start) * 1000
+        session.drain(master, 0.3)
+        latencies_ms, timed_out = press_keys(master, end)
+        searches = []
+        panel_timings = []
+        if not end and not timed_out:
+            searches, panel_timings = play_scenarios(master)
+
+        memory_mb = session.memory(process)
+    finally:
+        session.stop(process, master)
 
     return Measure(first_frame_ms, loaded_ms, latencies_ms, timed_out, memory_mb, searches, panel_timings)
 
