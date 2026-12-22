@@ -172,6 +172,7 @@ fn commit_line(
     let hash_style = Style::new().fg(OVERLAY);
     let author = truncate(history.author(row), AUTHOR_WIDTH);
     let author_style = Style::new().fg(SUBTEXT);
+
     let mut spans = graph;
     spans.push(Span::raw(" "));
     spans.extend(marked(hash, find_in_hash(hash, query), hash_style, plain_mark(hash_style)));
