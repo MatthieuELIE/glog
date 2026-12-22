@@ -1257,6 +1257,20 @@ fn shows_a_detached_hash_where_the_branch_goes() {
 }
 
 #[test]
+fn shows_no_repository_when_its_name_is_only_spaces() {
+    let blank = Identity {
+        name: "   ".to_string(),
+        branch: "main".to_string(),
+        ..Identity::default()
+    };
+
+    assert_eq!(
+        last_row(&draw_identified_loading(60, &Loading::Done, &blank)),
+        format!("{} main   1/3 ", " ".repeat(48))
+    );
+}
+
+#[test]
 fn drops_the_repository_whole_then_the_branch_whole_on_a_narrow_terminal() {
     let identity = glog_main();
 
