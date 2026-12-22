@@ -26,6 +26,7 @@ pub struct Commit {
     pub subject: String,
 }
 
+#[cfg(test)]
 pub fn parse(log: &str) -> Vec<Commit> {
     log.lines().filter_map(parse_commit).collect()
 }
