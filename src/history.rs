@@ -159,3 +159,6 @@ impl History {
         (checkpoint * CHECKPOINT_EVERY..row).fold(lanes, |lanes, previous| advance(lanes, &self.lane_row(previous)))
     }
 }
+
+#[cfg(test)]
+mod tests;
