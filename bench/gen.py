@@ -20,9 +20,12 @@ def commit(ref, parent, merged=None):
     out.write(f"data {len(message)}\n{message}\n")
     if parent:
         out.write(f"from :{parent}\n")
+
     if merged:
         out.write(f"merge :{merged}\n")
+
     out.write("\n")
+
     return mark
 
 
@@ -48,5 +51,6 @@ for index in range(branches):
     parent = random.choice(main)
     for _ in range(3):
         parent = commit(f"refs/heads/feature/branch-{index}", parent)
+
     if index % 10 == 0:
         out.write(f"reset refs/tags/v0.{index}\nfrom :{parent}\n\n")

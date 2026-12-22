@@ -76,6 +76,7 @@ class Screen:
     def put(self, character):
         if self.column < self.columns:
             self.cells[self.row][self.column] = character
+
         self.column += 1
 
     def apply(self, parameters, final):
@@ -84,26 +85,32 @@ class Screen:
         if final in "Hf":
             self.row = min(max(count - 1, 0), self.rows - 1)
             self.column = max(column_parameter(numbers) - 1, 0)
+
             return
 
         if final == "A":
             self.row = max(self.row - count, 0)
+
             return
 
         if final == "B":
             self.row = min(self.row + count, self.rows - 1)
+
             return
 
         if final == "C":
             self.column += count
+
             return
 
         if final == "D":
             self.column = max(self.column - count, 0)
+
             return
 
         if final == "J" and numbers[0] == 2:
             self.cells = [[" "] * self.columns for _ in range(self.rows)]
+
             return
 
         if final == "K":
