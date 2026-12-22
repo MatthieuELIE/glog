@@ -53,10 +53,11 @@ fn drain(reader: &Reader, history: &mut History, loading: Loading) -> Loading {
     loading
 }
 
-fn drain_show(show: &mut Option<Reader<Shown>>, session: Session) -> Session {
+fn drain_show(show: Option<Reader<Shown>>, session: Session) -> (Session, Option<Reader<Shown>>) {
+    let mut show = show;
     let mut session = session;
 
-    while let Some(reader) = show {
+    while let Some(reader) = &show {
         let event = match reader.events.try_recv() {
             Ok(event) => event,
             Err(TryRecvError::Empty) => break,
@@ -64,17 +65,17 @@ fn drain_show(show: &mut Option<Reader<Shown>>, session: Session) -> Session {
         };
 
         if !matches!(event, Shown::Lines(_)) {
-            *show = None;
+            show = None;
         }
 
         session = receive_show(session, event);
     }
 
-    session
+    (session, show)
 }
 
-fn stop_show(show: &mut Option<Reader<Shown>>) {
-    if let Some(reader) = show.take() {
+fn stop_show(show: Option<Reader<Shown>>) {
+    if let Some(reader) = show {
         reader.stop();
     }
 }
@@ -98,32 +99,34 @@ fn key_pressed(loading: &Loading, reading_show: bool, sliding: bool) -> io::Resu
     }
 }
 
-fn open_show(hash: &str, show: &mut Option<Reader<Shown>>, session: Session) -> Session {
+fn open_show(hash: &str, show: Option<Reader<Shown>>, session: Session) -> (Session, Option<Reader<Shown>>) {
     stop_show(show);
 
     match start_show(Path::new("."), hash) {
-        Ok(reader) => {
-            *show = Some(reader);
-
-            session
-        }
-        Err(message) => receive_show(session, Shown::Failed(message)),
+        Ok(reader) => (session, Some(reader)),
+        Err(message) => (receive_show(session, Shown::Failed(message)), None),
     }
 }
 
-fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>, show: &mut Option<Reader<Shown>>, session: Session) -> io::Result<Session> {
+fn run_effects(
+    terminal: &mut DefaultTerminal,
+    effects: Vec<Effect>,
+    show: Option<Reader<Shown>>,
+    session: Session,
+) -> io::Result<(Session, Option<Reader<Shown>>)> {
+    let mut show = show;
     let mut session = session;
 
     for effect in effects {
         match effect {
             Effect::Copy(text) => terminal.backend_mut().write_all(osc52(&text).as_bytes())?,
-            Effect::Show(hash) => session = open_show(&hash, show, session),
-            Effect::StopShow => stop_show(show),
+            Effect::Show(hash) => (session, show) = open_show(&hash, show, session),
+            Effect::StopShow => stop_show(show.take()),
         }
     }
     terminal.backend_mut().flush()?;
 
-    Ok(session)
+    Ok((session, show))
 }
 
 fn draw_frame(
@@ -151,7 +154,7 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         session = tick(session, last_frame.elapsed());
         last_frame = Instant::now();
         loading = drain(reader, history, loading);
-        session = drain_show(&mut show, session);
+        (session, show) = drain_show(show, session);
         session = complete_search(session, history);
 
         let (drawn, size) = draw_frame(terminal, history, session, &loading, context, now)?;
@@ -164,11 +167,11 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         session = tick(session, last_frame.elapsed());
         match advance(session, key, history, usize::from(size.width), usize::from(size.height)) {
             Step::Continue(next, effects) => {
-                session = run_effects(terminal, effects, &mut show, next)?;
+                (session, show) = run_effects(terminal, effects, show, next)?;
                 last_frame = Instant::now();
             }
             Step::Quit => {
-                stop_show(&mut show);
+                stop_show(show);
 
                 return Ok(());
             }

@@ -54,30 +54,37 @@ fn from_column(text: &str, columns: usize) -> String {
     rest
 }
 
-fn dim<'a>(spans: impl Iterator<Item = &'a mut Span<'static>>) {
-    for span in spans {
-        span.style = Style::new().fg(SURFACE1);
-    }
-}
-
 fn lane_color(color: u32) -> Color {
     LANE_COLORS[color as usize % LANE_COLORS.len()]
 }
 
-fn graph_spans(cells: &[Cell], offset: usize, graph_width: usize, window_width: usize) -> Vec<Span<'static>> {
-    let start = offset * CELLS_PER_LANE;
-    let mut spans: Vec<Span<'static>> = cells
-        .iter()
-        .map(|cell| Span::styled(cell.symbol.to_string(), Style::new().fg(lane_color(cell.color))))
-        .collect();
-    let dims_edges = window_width >= MIN_DIMMED_WINDOW;
-    if dims_edges && offset > 0 {
-        dim(spans.iter_mut().take(EDGE_CELLS));
+fn is_dimmed(index: usize, cell_count: usize, dims_left: bool, dims_right: bool) -> bool {
+    dims_left && index < EDGE_CELLS || dims_right && index + EDGE_CELLS >= cell_count
+}
+
+fn cell_style(cell: &Cell, dimmed: bool) -> Style {
+    if dimmed {
+        return Style::new().fg(SURFACE1);
     }
 
-    if dims_edges && start + window_width < graph_width {
-        dim(spans.iter_mut().rev().take(EDGE_CELLS));
-    }
+    Style::new().fg(lane_color(cell.color))
+}
+
+fn graph_spans(cells: &[Cell], offset: usize, graph_width: usize, window_width: usize) -> Vec<Span<'static>> {
+    let start = offset * CELLS_PER_LANE;
+    let dims_edges = window_width >= MIN_DIMMED_WINDOW;
+    let dims_left = dims_edges && offset > 0;
+    let dims_right = dims_edges && start + window_width < graph_width;
+    let mut spans: Vec<Span<'static>> = cells
+        .iter()
+        .enumerate()
+        .map(|(index, cell)| {
+            Span::styled(
+                cell.symbol.to_string(),
+                cell_style(cell, is_dimmed(index, cells.len(), dims_left, dims_right)),
+            )
+        })
+        .collect();
 
     spans.push(Span::raw(" ".repeat(window_width.saturating_sub(spans.len()))));
 

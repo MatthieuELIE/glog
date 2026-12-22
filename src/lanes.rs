@@ -148,20 +148,22 @@ impl Placer {
     }
 }
 
-fn set_column(lanes: &mut Columns, column: u32, color: Option<u32>) {
+fn with_column(lanes: Columns, column: u32, color: Option<u32>) -> Columns {
+    let mut lanes = lanes;
     let index = column_index(column);
     if index >= lanes.len() {
         lanes.resize(index + 1, None);
     }
     lanes[index] = color;
+
+    lanes
 }
 
 pub fn advance(lanes: Columns, row: &LaneRow) -> Columns {
-    let mut lanes = lanes;
-    set_column(&mut lanes, row.node_column, row.keeps_lane.then_some(row.color));
-    for junction in &row.junctions {
-        set_column(&mut lanes, junction.column, junction.opens.then_some(junction.color));
-    }
+    let lanes = with_column(lanes, row.node_column, row.keeps_lane.then_some(row.color));
+    let mut lanes = row.junctions.iter().fold(lanes, |lanes, junction| {
+        with_column(lanes, junction.column, junction.opens.then_some(junction.color))
+    });
     while lanes.last().is_some_and(Option::is_none) {
         lanes.pop();
     }
