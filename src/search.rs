@@ -76,11 +76,13 @@ fn is_match(history: &History, row: usize, query: &str) -> bool {
 }
 
 pub fn scan(history: &History, query: &str) -> Search {
-    Search {
+    let unread = Search {
         query: query.to_string(),
-        matches: (0..history.len()).filter(|&row| is_match(history, row, query)).collect(),
-        scanned: history.len(),
-    }
+        matches: Vec::new(),
+        scanned: 0,
+    };
+
+    complete(unread, history)
 }
 
 pub fn complete(search: Search, history: &History) -> Search {
