@@ -68,7 +68,7 @@ def search_lines(timings):
     slowest = max((ms for name, ms in timed if name != "Enter"), default=0)
     lines = [f"search Enter  {enters} ms", f"search keys   slowest {slowest:.1f} ms over {len(timed)} keys"]
     if timings[-1][1] is None:
-        lines.append(f"search keys   > {search.KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
+        lines.append(f"search keys   > {KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
 
     return lines
 
@@ -78,7 +78,7 @@ def search_over_budget(timings):
     for name, ms in timings:
         budget = ENTER_BUDGET_MS if name == "Enter" else LATENCY_BUDGET_MS
         if ms is None:
-            failures.append(f"search key {name} got no frame within {search.KEY_TIMEOUT * 1000} ms")
+            failures.append(f"search key {name} got no frame within {KEY_TIMEOUT * 1000} ms")
         elif ms >= budget:
             failures.append(f"search key {name} took {ms:.1f} ms, over {budget} ms")
 
@@ -93,7 +93,7 @@ def panel_lines(timings):
     slowest = max((ms for name, ms in timed), default=0)
     lines = [f"panel keys    slowest {slowest:.1f} ms over {len(timed)} keys"]
     if timings[-1][1] is None:
-        lines.append(f"panel keys    > {panel.KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
+        lines.append(f"panel keys    > {KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
 
     return lines
 
@@ -102,7 +102,7 @@ def panel_over_budget(timings):
     failures = []
     for name, ms in timings:
         if ms is None:
-            failures.append(f"panel key {name} got no frame within {panel.KEY_TIMEOUT * 1000} ms")
+            failures.append(f"panel key {name} got no frame within {KEY_TIMEOUT * 1000} ms")
         elif ms >= LATENCY_BUDGET_MS:
             failures.append(f"panel key {name} took {ms:.1f} ms, over {LATENCY_BUDGET_MS} ms")
 
@@ -116,11 +116,11 @@ def dead_keys(measure):
 
     for name, ms in measure.searches:
         if ms is None:
-            failures.append(f"search key {name} got no frame within {search.KEY_TIMEOUT * 1000} ms")
+            failures.append(f"search key {name} got no frame within {KEY_TIMEOUT * 1000} ms")
 
     for name, ms in measure.panel:
         if ms is None:
-            failures.append(f"panel key {name} got no frame within {panel.KEY_TIMEOUT * 1000} ms")
+            failures.append(f"panel key {name} got no frame within {KEY_TIMEOUT * 1000} ms")
 
     return failures
 
@@ -186,9 +186,10 @@ def measure(repo, end):
     searches = []
     panel_timings = []
     if not end and not timed_out:
-        searches = search.play(master)
+        search_keys = [key for query in search.QUERIES for key in search.script(query)]
+        searches = session.play(master, search_keys, KEY_TIMEOUT)
         if all(ms is not None for _, ms in searches):
-            panel_timings = panel.play(master)
+            panel_timings = session.play(master, panel.script(), KEY_TIMEOUT)
 
     memory_mb = session.memory(process)
     session.stop(process, master)

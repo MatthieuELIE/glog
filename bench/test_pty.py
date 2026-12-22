@@ -13,7 +13,7 @@ import session
 PROJECT = Path(__file__).parent.parent
 COLUMNS, ROWS = 200, 30
 TIMEOUT = 10
-ENTER = b"\r"
+ENTER = session.ENTER
 HASH = re.compile(r"\b[0-9a-f]{40}\b")
 COPY = b"\x1b]52;c;"
 ALT_SCREEN_ON, ALT_SCREEN_OFF = b"\x1b[?1049h", b"\x1b[?1049l"

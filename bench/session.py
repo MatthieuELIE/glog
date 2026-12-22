@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 RUSAGE_INFO_V4 = 4
+ENTER = b"\r"
 
 # ratatui hides the cursor as the last write of a draw, or shows it when the frame places it, as in the search input.
 FRAME_ENDS = (b"\x1b[?25l", b"\x1b[?25h")
@@ -66,6 +67,19 @@ def key_latency(master, key, timeout):
         return None
 
     return time.monotonic() - start
+
+
+def play(master, keys, timeout):
+    """Time every (name, bytes) key: (name, milliseconds) pairs, the last one None when a key got no frame."""
+    timings = []
+    for name, key in keys:
+        latency = key_latency(master, key, timeout)
+        if latency is None:
+            return timings + [(name, None)]
+
+        timings.append((name, latency * 1000))
+
+    return timings
 
 
 def has_git_child(process):
