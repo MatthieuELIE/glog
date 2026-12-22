@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Opening a repository no longer runs the `gpg.program` its git config names, and no longer downloads missing objects from its remote.
+- A git that prints many warnings no longer blocks the reading of the history, an error while reading it shows on the last row, and a commit subject is cut at 64 KB with `… [line truncated]`.
+- Invisible and bidirectional format characters in a subject or an author show as their code point, like `<U+202E>`, a tab in a subject shows as a space, and a cut text always ends with its `…`.
 - `glog docs` and `glog --stack docs` open a branch named like a folder or a file of the repository, and `glog README.md` fails with git's message instead of showing a graph of the wrong commits.
 - A stash, a git note or any other ref like `refs/pull/1/head` no longer adds commits to the graph: `glog` shows only the commits of branches, remote branches and tags.
 - When git fails after the screen opens, the first line of its message shows in red on the left of the last row, and the status line keeps the repository, the branch and the position on the right instead of being pushed to the left.
