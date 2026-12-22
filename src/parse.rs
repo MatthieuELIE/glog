@@ -52,10 +52,9 @@ fn parse_ref(decoration: &str) -> Vec<Ref> {
     if let Some(tag) = decoration.strip_prefix("tag: ") {
         return vec![named(RefKind::Tag, tag.strip_prefix("refs/tags/").unwrap_or(tag))];
     }
-    if let Some(remote) = decoration.strip_prefix("refs/remotes/") {
-        if remote.ends_with("/HEAD") {
-            return Vec::new();
-        }
+    if let Some(remote) = decoration.strip_prefix("refs/remotes/")
+        && !remote.ends_with("/HEAD")
+    {
         return vec![named(RefKind::Remote, remote)];
     }
     if decoration.starts_with("refs/heads/") {

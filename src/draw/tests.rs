@@ -87,43 +87,62 @@ fn effects_after(log: &str, inputs: &[Input]) -> Vec<Effect> {
     replay(log, 60, 5, inputs, &Loading::Done, &StatusContext::default()).1
 }
 
+fn advance_key(session: Session, key: KeyEvent, history: &History, size: (u16, u16), effects: &mut Vec<Effect>) -> Session {
+    let (width, height) = size;
+    let Step::Continue(next, requested) = advance(session.clone(), key, history, usize::from(width), usize::from(height) + 1) else {
+        return session;
+    };
+    effects.extend(requested);
+
+    next
+}
+
+fn apply(
+    input: &Input,
+    session: Session,
+    history: &mut History,
+    terminal: &mut Terminal<TestBackend>,
+    size: &mut (u16, u16),
+    effects: &mut Vec<Effect>,
+) -> Session {
+    match input {
+        Input::Key(key) => advance_key(session, *key, history, *size, effects),
+        Input::Resize(width, height) => {
+            *size = (*width, *height);
+            terminal.backend_mut().resize(*width, height + 1);
+
+            session
+        }
+        Input::Commits(batch) => {
+            parse(batch).into_iter().for_each(|commit| history.push(commit));
+
+            complete_search(session, history)
+        }
+        Input::Show(event) => receive_show(session, event.clone()),
+        Input::Elapsed(time) => tick(session, *time),
+    }
+}
+
 fn replay(log: &str, width: u16, height: u16, inputs: &[Input], loading: &Loading, identity: &StatusContext) -> (Terminal<TestBackend>, Vec<Effect>) {
     let mut history = History::default();
     parse(log).into_iter().for_each(|commit| history.push(commit));
     let mut terminal = Terminal::new(TestBackend::new(width, height + 1)).unwrap();
     let mut session = Session::default();
     let mut effects = Vec::new();
-    let (mut width, mut height) = (width, height);
-    let frame_after = |terminal: &mut Terminal<TestBackend>, session: Session, history: &History, width: u16, height: u16| {
+    let mut size = (width, height);
+    let frame_after = |terminal: &mut Terminal<TestBackend>, session: Session, history: &History, (width, height): (u16, u16)| {
         let session = fit_session(session, history, usize::from(width), usize::from(height) + 1);
         terminal.draw(|frame| render(frame, history, &session, loading, identity, NOW)).unwrap();
 
         session
     };
-    session = frame_after(&mut terminal, session, &history, width, height);
+    session = frame_after(&mut terminal, session, &history, size);
     for input in inputs {
-        match input {
-            Input::Key(key) => {
-                if let Step::Continue(next, requested) = advance(session.clone(), *key, &history, usize::from(width), usize::from(height) + 1) {
-                    session = next;
-                    effects.extend(requested);
-                }
-            }
-            Input::Resize(new_width, new_height) => {
-                (width, height) = (*new_width, *new_height);
-                terminal.backend_mut().resize(width, height + 1);
-            }
-            Input::Commits(batch) => {
-                parse(batch).into_iter().for_each(|commit| history.push(commit));
-                session = complete_search(session, &history);
-            }
-            Input::Show(event) => session = receive_show(session, event.clone()),
-            Input::Elapsed(time) => session = tick(session, *time),
-        }
-        session = frame_after(&mut terminal, session, &history, width, height);
+        session = apply(input, session, &mut history, &mut terminal, &mut size, &mut effects);
+        session = frame_after(&mut terminal, session, &history, size);
     }
     if !matches!(inputs.last(), Some(Input::Elapsed(_))) {
-        frame_after(&mut terminal, tick(session, SLIDE), &history, width, height);
+        frame_after(&mut terminal, tick(session, SLIDE), &history, size);
     }
 
     (terminal, effects)
