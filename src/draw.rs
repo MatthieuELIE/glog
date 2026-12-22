@@ -232,65 +232,24 @@ fn thousands(number: usize) -> String {
     grouped
 }
 
-fn repo_width(identity: &Identity) -> usize {
-    if identity.name.is_empty() {
-        return 0;
-    }
-
-    identity.name.width() + STATUS_SEPARATOR.width()
-}
-
-fn branch_width(identity: &Identity) -> usize {
-    if identity.branch.is_empty() {
-        return 0;
-    }
-
-    pill_label(&identity.branch).width() + STATUS_SEPARATOR.width()
-}
-
-fn filter_width(identity: &Identity) -> usize {
-    if identity.filter.is_empty() {
-        return 0;
-    }
-
-    identity.filter.width() + STATUS_SEPARATOR.width()
-}
-
 fn pill_label(name: &str) -> String {
     format!(" {name} ")
 }
 
-fn shown_parts(identity: &Identity, tail_width: usize, width: usize) -> (bool, bool, bool) {
-    let branch = branch_width(identity);
-    let filter = filter_width(identity);
-    if repo_width(identity) + filter + branch + tail_width <= width {
-        return (true, true, true);
-    }
-    if filter + branch + tail_width <= width {
-        return (false, true, true);
-    }
-
-    (false, false, branch + tail_width <= width)
-}
-
 fn identity_spans(identity: &Identity, width: usize, tail_width: usize) -> Vec<Span<'static>> {
-    let (show_repo, show_filter, show_branch) = shown_parts(identity, tail_width, width);
-    let mut spans = Vec::new();
-    if show_repo && repo_width(identity) > 0 {
-        spans.push(Span::styled(identity.name.clone(), Style::new().fg(SUBTEXT)));
-        spans.push(Span::raw(STATUS_SEPARATOR));
-    }
-    if show_filter && filter_width(identity) > 0 {
-        spans.push(Span::styled(identity.filter.clone(), Style::new().fg(SUBTEXT)));
-        spans.push(Span::raw(STATUS_SEPARATOR));
-    }
-    if show_branch && branch_width(identity) > 0 {
-        let pill = Style::new().fg(BASE).bg(TEXT).add_modifier(Modifier::BOLD);
-        spans.push(Span::styled(pill_label(&identity.branch), pill));
-        spans.push(Span::raw(STATUS_SEPARATOR));
+    let plain = Style::new().fg(SUBTEXT);
+    let pill = Style::new().fg(BASE).bg(TEXT).add_modifier(Modifier::BOLD);
+    let mut parts = vec![
+        Span::styled(identity.name.clone(), plain),
+        Span::styled(identity.filter.clone(), plain),
+        Span::styled(pill_label(&identity.branch), pill),
+    ];
+    parts.retain(|part| !part.content.trim().is_empty());
+    while !parts.is_empty() && parts.iter().map(|part| part.width() + STATUS_SEPARATOR.width()).sum::<usize>() + tail_width > width {
+        parts.remove(0);
     }
 
-    spans
+    parts.into_iter().flat_map(|part| [part, Span::raw(STATUS_SEPARATOR)]).collect()
 }
 
 fn status_line(identity: &Identity, rank: usize, total: usize, loading: &Loading, width: usize, reserved: usize) -> Line<'static> {
