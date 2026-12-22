@@ -1,7 +1,7 @@
 use std::{
     io::{self, BufRead, BufReader, Read},
     path::Path,
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdout, Command, ExitStatus, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -214,37 +214,52 @@ fn drain_stderr(mut stderr: impl Read + Send + 'static) -> JoinHandle<io::Result
     })
 }
 
-fn finish(child: &Mutex<Child>, stderr: JoinHandle<io::Result<String>>) -> Result<(), String> {
-    let message = match stderr.join() {
-        Ok(Ok(message)) => message,
+fn error_output(child: &Mutex<Child>, stderr: JoinHandle<io::Result<String>>) -> Result<String, String> {
+    match stderr.join() {
+        Ok(Ok(message)) => Ok(message),
         Ok(Err(error)) => {
             reap(child);
 
-            return Err(format!("cannot read git errors: {error}"));
+            Err(format!("cannot read git errors: {error}"))
         }
         Err(_) => {
             reap(child);
 
-            return Err("git reader panicked".to_string());
+            Err("git reader panicked".to_string())
         }
-    };
-    let status = loop {
+    }
+}
+
+fn wait_for(child: &Mutex<Child>) -> Result<ExitStatus, String> {
+    loop {
         let Ok(waited) = child.lock().map(|mut child| child.try_wait()) else {
             return Err("git reader panicked".to_string());
         };
         match waited {
-            Ok(Some(status)) => break Ok(status),
+            Ok(Some(status)) => return Ok(status),
             Ok(None) => thread::sleep(WAIT_POLL),
-            Err(error) => break Err(error),
+            Err(error) => return Err(format!("cannot wait for git: {error}")),
         }
-    };
-
-    match status {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) if message.trim().is_empty() => Err(format!("git exited with {status}")),
-        Ok(_) => Err(message.trim_end().to_string()),
-        Err(error) => Err(format!("cannot wait for git: {error}")),
     }
+}
+
+fn outcome(status: ExitStatus, message: &str) -> Result<(), String> {
+    if status.success() {
+        return Ok(());
+    }
+
+    if message.trim().is_empty() {
+        return Err(format!("git exited with {status}"));
+    }
+
+    Err(message.trim_end().to_string())
+}
+
+fn finish(child: &Mutex<Child>, stderr: JoinHandle<io::Result<String>>) -> Result<(), String> {
+    let message = error_output(child, stderr)?;
+    let status = wait_for(child)?;
+
+    outcome(status, &message)
 }
 
 fn loaded(result: Result<(), String>) -> Loaded {
@@ -412,6 +427,15 @@ mod tests {
         child.wait().unwrap();
 
         Mutex::new(child)
+    }
+
+    #[test]
+    fn a_git_failing_without_a_word_is_reported_by_its_status() {
+        let status = std::os::unix::process::ExitStatusExt::from_raw(9);
+
+        let result = outcome(status, "");
+
+        assert!(matches!(result, Err(message) if message.starts_with("git exited with")));
     }
 
     #[test]

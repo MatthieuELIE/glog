@@ -81,11 +81,19 @@ pub struct History {
 
 impl History {
     pub fn push(&mut self, commit: Commit) {
+        self.push_checkpoint();
+        let row = self.placer.place(&commit);
+        self.push_commit(commit);
+        self.push_lane_row(row);
+    }
+
+    fn push_checkpoint(&mut self) {
         if self.len().is_multiple_of(CHECKPOINT_EVERY) {
             self.checkpoints.push(self.placer.lanes());
         }
-        let row = self.placer.place(&commit);
+    }
 
+    fn push_commit(&mut self, commit: Commit) {
         self.hashes.push(&commit.hash.chars().take(SHORT_HASH_WIDTH).collect::<String>());
         self.full_hashes.push(raw_hash(&commit.hash));
         self.subjects.push(&commit.subject);
@@ -95,7 +103,9 @@ impl History {
         if !commit.refs.is_empty() {
             self.refs.insert(saturated_u32(self.times.len() - 1), commit.refs);
         }
+    }
 
+    fn push_lane_row(&mut self, row: LaneRow) {
         self.node_columns.push(row.node_column);
         self.colors.push(row.color);
         self.keeps_lane.push(row.keeps_lane);
