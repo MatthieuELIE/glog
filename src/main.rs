@@ -19,6 +19,7 @@ use glog::{
 use ratatui::{
     DefaultTerminal,
     crossterm::event::{self, Event},
+    layout::Size,
 };
 
 const SLOW_START: Duration = Duration::from_millis(500);
@@ -119,6 +120,21 @@ fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>, show: &mut 
     Ok(session)
 }
 
+fn draw_frame(
+    terminal: &mut DefaultTerminal,
+    history: &History,
+    session: Session,
+    loading: &Loading,
+    context: &StatusContext,
+    now: i64,
+) -> io::Result<(Session, Size)> {
+    let size = terminal.size()?;
+    let session = fit_session(session, history, usize::from(size.width), usize::from(size.height));
+    terminal.draw(|frame| render(frame, history, &session, loading, context, now))?;
+
+    Ok((session, size))
+}
+
 fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut History, context: &StatusContext, now: i64) -> io::Result<()> {
     let mut session = Session::default();
     let mut loading = Loading::Reading;
@@ -131,22 +147,24 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
         loading = drain(reader, history, loading);
         session = drain_show(&mut show, session);
         session = complete_search(session, history);
-        let size = terminal.size()?;
-        session = fit_session(session, history, usize::from(size.width), usize::from(size.height));
-        terminal.draw(|frame| render(frame, history, &session, &loading, context, now))?;
 
-        if let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? {
-            session = tick(session, last_frame.elapsed());
-            match advance(session, key, history, usize::from(size.width), usize::from(size.height)) {
-                Step::Continue(next, effects) => {
-                    session = run_effects(terminal, effects, &mut show, next)?;
-                    last_frame = Instant::now();
-                }
-                Step::Quit => {
-                    stop_show(&mut show);
+        let (drawn, size) = draw_frame(terminal, history, session, &loading, context, now)?;
+        session = drawn;
 
-                    return Ok(());
-                }
+        let Some(key) = key_pressed(&loading, show.is_some(), session.slide.is_some())? else {
+            continue;
+        };
+
+        session = tick(session, last_frame.elapsed());
+        match advance(session, key, history, usize::from(size.width), usize::from(size.height)) {
+            Step::Continue(next, effects) => {
+                session = run_effects(terminal, effects, &mut show, next)?;
+                last_frame = Instant::now();
+            }
+            Step::Quit => {
+                stop_show(&mut show);
+
+                return Ok(());
             }
         }
     }
