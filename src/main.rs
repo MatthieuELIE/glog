@@ -9,11 +9,12 @@ use std::{
 use clap::Parser;
 use glog::{
     clipboard::osc52,
-    draw::{StatusContext, render},
+    draw::render,
     history::History,
     nav::{Effect, Loading, Session, Step, advance, complete_search, draws_without_key, fit_session, receive_show, tick},
     panel::Shown,
     read::{Loaded, Reader, identity, stack_revisions, start, start_show},
+    status::StatusContext,
 };
 use ratatui::{
     DefaultTerminal,
