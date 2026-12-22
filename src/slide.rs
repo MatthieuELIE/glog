@@ -33,11 +33,16 @@ pub fn advance(slide: Slide, time: Duration) -> Option<Slide> {
     Some(Slide { elapsed, ..slide })
 }
 
+fn hidden_share(slide: &Slide) -> u128 {
+    let elapsed = clamped(slide.elapsed).as_millis();
+    if slide.leaving.is_none() {
+        return DURATION.as_millis() - elapsed;
+    }
+
+    elapsed
+}
+
 /// How many columns of a panel `width` wide the right edge still hides.
 pub fn hidden(slide: &Slide, width: u16) -> u16 {
-    let elapsed = clamped(slide.elapsed).as_millis();
-    let remaining = DURATION.as_millis() - elapsed;
-    let hidden_share = if slide.leaving.is_none() { remaining } else { elapsed };
-
-    u16::try_from(u128::from(width) * hidden_share / DURATION.as_millis()).unwrap_or(width)
+    u16::try_from(u128::from(width) * hidden_share(slide) / DURATION.as_millis()).unwrap_or(width)
 }

@@ -176,20 +176,37 @@ fn end_symbol(row: &LaneRow, column: u32) -> Option<(char, u32)> {
     let toward_left = column < row.node_column;
 
     if let Some(junction) = opening {
-        let symbol = match (closes, toward_left) {
-            (true, true) => '├',
-            (true, false) => '┤',
-            (false, true) => '╭',
-            (false, false) => '╮',
-        };
-
-        return Some((symbol, junction.color));
+        return Some((opening_symbol(closes, toward_left), junction.color));
     }
 
     let closing = ends().next()?;
-    let symbol = if toward_left { '╰' } else { '╯' };
 
-    Some((symbol, closing.color))
+    Some((closing_symbol(toward_left), closing.color))
+}
+
+fn opening_symbol(closes: bool, toward_left: bool) -> char {
+    match (closes, toward_left) {
+        (true, true) => '├',
+        (true, false) => '┤',
+        (false, true) => '╭',
+        (false, false) => '╮',
+    }
+}
+
+fn closing_symbol(toward_left: bool) -> char {
+    if toward_left {
+        return '╰';
+    }
+
+    '╯'
+}
+
+fn node_symbol(head: bool) -> char {
+    if head {
+        return HEAD_NODE;
+    }
+
+    NODE
 }
 
 fn crossing_color(row: &LaneRow, column: u32) -> Option<u32> {
@@ -200,18 +217,23 @@ fn crossing_color(row: &LaneRow, column: u32) -> Option<u32> {
         .map(|junction| junction.color)
 }
 
+fn crossing_cell(row: &LaneRow, column: u32) -> Cell {
+    let color = crossing_color(row, column);
+
+    color.map_or(BLANK_CELL, |color| Cell { symbol: '─', color })
+}
+
 fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> Cell {
     let column = saturated_u32(index / 2);
     if index % 2 == 1 {
-        let color = crossing_color(row, column);
-
-        return color.map_or(BLANK_CELL, |color| Cell { symbol: '─', color });
+        return crossing_cell(row, column);
     }
 
     if column == row.node_column {
-        let symbol = if head { HEAD_NODE } else { NODE };
-
-        return Cell { symbol, color: row.color };
+        return Cell {
+            symbol: node_symbol(head),
+            color: row.color,
+        };
     }
 
     if let Some((symbol, color)) = end_symbol(row, column) {
@@ -224,9 +246,7 @@ fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> C
         };
     }
 
-    let color = crossing_color(row, column);
-
-    color.map_or(BLANK_CELL, |color| Cell { symbol: '─', color })
+    crossing_cell(row, column)
 }
 
 pub fn cells(before: &[Option<u32>], row: &LaneRow, head: bool, offset: usize, window: usize) -> Vec<Cell> {
