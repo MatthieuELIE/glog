@@ -19,4 +19,6 @@ exclude_re = [
     # A cut character is wider than the cut by one cell at most, and the cut is a multiple of 4: passed - columns is 1 and passed / columns is 1 too. With passed == columns, nothing is left to fill.
     'src/draw\.rs:\d+:\d+: replace > with >= in from_column',
     'src/draw\.rs:\d+:\d+: replace - with / in from_column',
+    # BOLD and UNDERLINED share no bit, so xor-ing them gives the same modifier as or-ing them.
+    'src/draw\.rs:\d+:\d+: replace \| with \^ in badge_spans',
 ]

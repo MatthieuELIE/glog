@@ -221,11 +221,7 @@ fn diff_style(kind: Kind) -> Style {
 
 fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, history: &History, now: i64) {
     let [_, full] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
-    let area = Rect {
-        x: full.x + hidden,
-        width: full.width - hidden,
-        ..full
-    };
+    let area = Rect { x: full.x + hidden, ..full };
     let mut lines = header_lines(history, panel.row, now);
     lines.push(Line::default());
     lines.extend(
