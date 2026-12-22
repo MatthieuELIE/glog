@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import budget
 import run
@@ -6,6 +7,19 @@ import run
 
 def measure(latencies_ms=(1.0,), timed_out=False, searches=(), panel=()):
     return run.Measure(1.0, 1.0, list(latencies_ms), timed_out, 1.0, list(searches), list(panel))
+
+
+class StopSession(unittest.TestCase):
+    def test_an_error_in_a_step_of_measure_still_stops_the_session_once(self):
+        with (
+            mock.patch.object(run.session, "start", return_value=("process", 0)),
+            mock.patch.object(run.session, "wait_frame", side_effect=OSError),
+            mock.patch.object(run.session, "stop") as stop,
+        ):
+            with self.assertRaises(OSError):
+                run.measure("repo", False)
+
+        stop.assert_called_once_with("process", 0)
 
 
 class DeadKeys(unittest.TestCase):
