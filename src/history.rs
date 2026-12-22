@@ -77,7 +77,6 @@ pub struct History {
     node_columns: Vec<u32>,
     colors: Vec<u32>,
     keeps_lane: Vec<bool>,
-    widths: Vec<u32>,
     junction_ends: Vec<u32>,
     junctions: Vec<Junction>,
     checkpoints: Vec<Vec<Option<u32>>>,
@@ -104,10 +103,10 @@ impl History {
         self.node_columns.push(row.node_column);
         self.colors.push(row.color);
         self.keeps_lane.push(row.keeps_lane);
-        self.widths.push(row.width);
+        let widest = row.junctions.iter().map(|junction| junction.column).fold(row.node_column, u32::max);
+        self.max_lanes = self.max_lanes.max(widest as usize + 1);
         self.junctions.extend(row.junctions);
         self.junction_ends.push(offset(self.junctions.len()));
-        self.max_lanes = self.max_lanes.max(row.width as usize);
     }
 
     pub fn len(&self) -> usize {
@@ -154,7 +153,6 @@ impl History {
             color: self.colors[row],
             keeps_lane: self.keeps_lane[row],
             junctions: self.junctions[start..self.junction_ends[row] as usize].to_vec(),
-            width: self.widths[row],
         }
     }
 
