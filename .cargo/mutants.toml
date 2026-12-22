@@ -9,7 +9,7 @@ exclude_re = [
     # git fails without a word only when a signal kills it, which no real repository made by a test provokes.
     'src/read\.rs:\d+:\d+: replace match guard message\.trim\(\)\.is_empty\(\) with false in finish',
     # With a width of 0 the extra ellipsis lands past the end of the area and ratatui clips it, so nothing shown changes.
-    'src/draw\.rs:52:14: replace > with >= in truncate',
+    'src/text\.rs:20:14: replace > with >= in truncate',
     # An end never sits in the node's column: a joined lane lies right of the node and an opened lane takes a free column, never the node's.
     'src/lanes\.rs:161:30: replace < with <= in end_symbol',
     # Replaying from row 0 over the resume point's state rewrites every column the state holds with the value it already has: the result is the same, only slower: the key latency of bench/run.py is the guard.
