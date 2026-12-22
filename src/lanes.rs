@@ -25,7 +25,6 @@ pub struct LaneRow {
     pub color: u32,
     pub keeps_lane: bool,
     pub junctions: Vec<Junction>,
-    pub width: u32,
 }
 
 type Columns = Vec<Option<u32>>;
@@ -92,7 +91,6 @@ impl Placer {
     }
 
     pub fn place(&mut self, commit: &Commit) -> LaneRow {
-        let before = self.columns.len();
         let mut joining = self.waiting.remove(&commit.hash).unwrap_or_default();
         joining.sort_unstable();
 
@@ -124,7 +122,6 @@ impl Placer {
             junctions.push(Junction { column, color, opens: true });
         }
 
-        let width = column_number(before.max(self.columns.len()));
         self.trim();
 
         LaneRow {
@@ -132,7 +129,6 @@ impl Placer {
             color,
             keeps_lane,
             junctions,
-            width,
         }
     }
 }
@@ -220,15 +216,6 @@ fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> C
 
 pub fn cells(before: &[Option<u32>], row: &LaneRow, head: bool, offset: usize, window: usize) -> Vec<Cell> {
     let start = offset * 2;
-    let row_cells = (2 * column_index(row.width)).saturating_sub(1);
 
-    (start..start + window)
-        .map(|index| {
-            if index >= row_cells {
-                return BLANK_CELL;
-            }
-
-            cell_at(before, row, head, index)
-        })
-        .collect()
+    (start..start + window).map(|index| cell_at(before, row, head, index)).collect()
 }
