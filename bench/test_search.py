@@ -1,6 +1,6 @@
 import unittest
 
-import run
+import budget
 import search
 
 
@@ -13,10 +13,10 @@ class SearchScript(unittest.TestCase):
         self.assertEqual(names[4:6], ["n", "N"])
 
     def test_enter_has_a_200_ms_budget_and_any_other_key_16_ms(self):
-        failures = run.search_over_budget([("Enter", 150.0), ("n", 15.0)])
+        failures = budget.search_over_budget([("Enter", 150.0), ("n", 15.0)])
         self.assertEqual(failures, [])
 
-        failures = run.search_over_budget([("Enter", 250.0), ("n", 20.0), ("N", None)])
+        failures = budget.search_over_budget([("Enter", 250.0), ("n", 20.0), ("N", None)])
         self.assertEqual(len(failures), 3)
         self.assertIn("Enter", failures[0])
         self.assertIn("over 200 ms", failures[0])
