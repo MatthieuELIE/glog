@@ -90,15 +90,14 @@ impl Placer {
         }
     }
 
-    pub fn place(&mut self, commit: &Commit) -> LaneRow {
-        let mut joining = self.waiting.remove(&commit.hash).unwrap_or_default();
-        joining.sort_unstable();
-
-        let (node_column, color) = match joining.first() {
-            Some(&column) => (column, self.lane_color(column)),
+    fn node_lane(&mut self, joined: Option<u32>) -> (u32, u32) {
+        match joined {
+            Some(column) => (column, self.lane_color(column)),
             None => (self.leftmost_free(), self.take_color()),
-        };
+        }
+    }
 
+    fn close_joining(&mut self, joining: &[u32]) -> Vec<Junction> {
         let mut junctions = Vec::new();
         for &column in joining.iter().skip(1) {
             junctions.push(Junction {
@@ -109,18 +108,34 @@ impl Placer {
             self.release(column);
         }
 
-        let keeps_lane = !commit.parents.is_empty();
-        match commit.parents.first() {
-            Some(parent) => self.occupy(node_column, color, parent),
-            None => self.release(node_column),
-        }
+        junctions
+    }
 
-        for parent in commit.parents.iter().skip(1) {
+    fn open_parents(&mut self, parents: &[String]) -> Vec<Junction> {
+        let mut junctions = Vec::new();
+        for parent in parents.iter().skip(1) {
             let column = self.leftmost_free();
             let color = self.take_color();
             self.occupy(column, color, parent);
             junctions.push(Junction { column, color, opens: true });
         }
+
+        junctions
+    }
+
+    pub fn place(&mut self, commit: &Commit) -> LaneRow {
+        let mut joining = self.waiting.remove(&commit.hash).unwrap_or_default();
+        joining.sort_unstable();
+
+        let (node_column, color) = self.node_lane(joining.first().copied());
+        let mut junctions = self.close_joining(&joining);
+
+        let keeps_lane = !commit.parents.is_empty();
+        match commit.parents.first() {
+            Some(parent) => self.occupy(node_column, color, parent),
+            None => self.release(node_column),
+        }
+        junctions.extend(self.open_parents(&commit.parents));
 
         self.trim();
 

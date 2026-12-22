@@ -36,6 +36,18 @@ fn starts_with(query: &str, field: &str) -> bool {
     query.starts_with(field)
 }
 
+fn lowered_with_origins(field: &str) -> (String, Vec<Range<usize>>) {
+    let mut lowered = String::new();
+    let mut origins = Vec::new();
+    for (start, character) in field.char_indices() {
+        let lower: String = character.to_lowercase().collect();
+        origins.extend(lower.bytes().map(|_| start..start + character.len_utf8()));
+        lowered.push_str(&lower);
+    }
+
+    (lowered, origins)
+}
+
 pub fn find(field: &str, query: &str) -> Option<Range<usize>> {
     if query.is_empty() {
         return None;
@@ -45,13 +57,7 @@ pub fn find(field: &str, query: &str) -> Option<Range<usize>> {
         return field.find(query).map(|start| start..start + query.len());
     }
 
-    let mut lowered = String::new();
-    let mut origins = Vec::new();
-    for (start, character) in field.char_indices() {
-        let lower: String = character.to_lowercase().collect();
-        origins.extend(lower.bytes().map(|_| start..start + character.len_utf8()));
-        lowered.push_str(&lower);
-    }
+    let (lowered, origins) = lowered_with_origins(field);
     let start = lowered.find(query)?;
 
     Some(origins[start].start..origins[start + query.len() - 1].end)
