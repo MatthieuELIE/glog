@@ -380,19 +380,16 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
     frame.render_widget(Paragraph::new(lines).style(Style::new().bg(MANTLE)), area);
 }
 
-pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, identity: &Identity, now: i64) {
-    let view = session.view;
-    let full = frame.area();
-    let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(STATUS_ROWS)]).areas(full);
-    let rank = (view.selected + 1).min(history.len());
+fn render_status(frame: &mut Frame, status_area: Rect, history: &History, session: &Session, loading: &Loading, identity: &Identity) {
+    let rank = (session.view.selected + 1).min(history.len());
     let left = left_of(session, loading);
     let reserved = left
         .as_ref()
         .filter(|left| left.reserves_room)
         .map_or(0, |left| left.text.width() + counter_width(left) + STATUS_SEPARATOR.width());
-    let status = status_line(identity, rank, history.len(), loading, usize::from(full.width), reserved);
+    let status = status_line(identity, rank, history.len(), loading, usize::from(status_area.width), reserved);
     if let Some(left) = &left {
-        let room = usize::from(full.width).saturating_sub(status.width() + STATUS_SEPARATOR.width());
+        let room = usize::from(status_area.width).saturating_sub(status.width() + STATUS_SEPARATOR.width());
         let line = left_line(left, room);
         if session.input.is_some() {
             frame.set_cursor_position((status_area.x + u16::try_from(line.width()).unwrap_or(u16::MAX), status_area.y));
@@ -400,9 +397,12 @@ pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: 
         frame.render_widget(Paragraph::new(line), status_area);
     }
     frame.render_widget(Paragraph::new(status), status_area);
+}
 
+fn render_list(frame: &mut Frame, list_area: Rect, history: &History, session: &Session, now: i64) {
+    let view = session.view;
     let graph_width = graph_width(history.max_lanes());
-    let terminal_width = usize::from(full.width);
+    let terminal_width = usize::from(list_area.width);
     let window_width = window_width(graph_width, terminal_width);
     let fixed_width = window_width + SHORT_HASH_WIDTH + DATE_WIDTH + AUTHOR_WIDTH + SEPARATORS_WIDTH;
     let message_width = terminal_width.saturating_sub(fixed_width);
@@ -436,6 +436,13 @@ pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: 
     }
 
     frame.render_widget(List::new(items), list_area);
+}
+
+pub fn render(frame: &mut Frame, history: &History, session: &Session, loading: &Loading, identity: &Identity, now: i64) {
+    let [list_area, status_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(STATUS_ROWS)]).areas(frame.area());
+
+    render_status(frame, status_area, history, session, loading, identity);
+    render_list(frame, list_area, history, session, now);
 
     let leaving = session.slide.as_ref().and_then(|slide| slide.leaving.as_deref());
     if let Some(panel) = session.panel.as_deref().or(leaving) {
