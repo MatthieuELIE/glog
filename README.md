@@ -41,8 +41,8 @@ The search looks at the subject, the author, the hash and the ref names of each 
 | `l`      | Scroll the graph right, or the diff right with the panel open   |
 | `g`      | Select the first commit, or scroll to the top of the diff       |
 | `G`      | Select the last loaded commit, or scroll to the bottom of the diff |
-| `Ctrl+d` | Move down half a page, or scroll the diff down half a page      |
-| `Ctrl+u` | Move up half a page, or scroll the diff up half a page          |
+| `Ctrl+d` | Move the selection down half a page, or scroll the diff down half a page |
+| `Ctrl+u` | Move the selection up half a page, or scroll the diff up half a page |
 | `/`      | Search for a commit                                             |
 | `n`      | Select the next match                                           |
 | `N`      | Select the previous match                                       |
