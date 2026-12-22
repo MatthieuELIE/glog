@@ -43,7 +43,7 @@ fn column_index(column: u32) -> usize {
     column as usize
 }
 
-fn column_number(index: usize) -> u32 {
+pub(crate) fn saturated_u32(index: usize) -> u32 {
     u32::try_from(index).unwrap_or(u32::MAX)
 }
 
@@ -65,7 +65,7 @@ impl Placer {
         }
         self.columns.push(None);
 
-        column_number(self.columns.len() - 1)
+        saturated_u32(self.columns.len() - 1)
     }
 
     fn occupy(&mut self, column: u32, color: u32, expects: &str) {
@@ -86,7 +86,7 @@ impl Placer {
     fn trim(&mut self) {
         while self.columns.last().is_some_and(Option::is_none) {
             self.columns.pop();
-            self.free.remove(&column_number(self.columns.len()));
+            self.free.remove(&saturated_u32(self.columns.len()));
         }
     }
 
@@ -186,7 +186,7 @@ fn crossing_color(row: &LaneRow, column: u32) -> Option<u32> {
 }
 
 fn cell_at(before: &[Option<u32>], row: &LaneRow, head: bool, index: usize) -> Cell {
-    let column = column_number(index / 2);
+    let column = saturated_u32(index / 2);
     if index % 2 == 1 {
         let color = crossing_color(row, column);
 

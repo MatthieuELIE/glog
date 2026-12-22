@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    lanes::{Junction, LaneRow, Placer, advance},
+    lanes::{Junction, LaneRow, Placer, advance, saturated_u32},
     parse::{Commit, Ref},
 };
 
@@ -12,10 +12,6 @@ pub const SHORT_HASH_WIDTH: usize = 7;
 pub struct Identity {
     pub name: String,
     pub branch: String,
-}
-
-fn offset(position: usize) -> u32 {
-    u32::try_from(position).unwrap_or(u32::MAX)
 }
 
 fn raw_hash(hash: &str) -> [u8; 20] {
@@ -35,7 +31,7 @@ struct Texts {
 impl Texts {
     fn push(&mut self, piece: &str) {
         self.text.push_str(piece);
-        self.ends.push(offset(self.text.len()));
+        self.ends.push(saturated_u32(self.text.len()));
     }
 
     fn get(&self, row: usize) -> &str {
@@ -56,7 +52,7 @@ impl Authors {
         if let Some(&id) = self.ids.get(&name) {
             return id;
         }
-        let id = offset(self.names.len());
+        let id = saturated_u32(self.names.len());
         self.names.push(name.clone());
         self.ids.insert(name, id);
 
@@ -97,7 +93,7 @@ impl History {
         let author = self.authors.intern(commit.author);
         self.author_of.push(author);
         if !commit.refs.is_empty() {
-            self.refs.insert(offset(self.times.len() - 1), commit.refs);
+            self.refs.insert(saturated_u32(self.times.len() - 1), commit.refs);
         }
 
         self.node_columns.push(row.node_column);
@@ -106,7 +102,7 @@ impl History {
         let widest = row.junctions.iter().map(|junction| junction.column).fold(row.node_column, u32::max);
         self.max_lanes = self.max_lanes.max(widest as usize + 1);
         self.junctions.extend(row.junctions);
-        self.junction_ends.push(offset(self.junctions.len()));
+        self.junction_ends.push(saturated_u32(self.junctions.len()));
     }
 
     pub fn len(&self) -> usize {
@@ -142,7 +138,7 @@ impl History {
     }
 
     pub fn refs(&self, row: usize) -> &[Ref] {
-        self.refs.get(&offset(row)).map_or(&[], Vec::as_slice)
+        self.refs.get(&saturated_u32(row)).map_or(&[], Vec::as_slice)
     }
 
     pub fn lane_row(&self, row: usize) -> LaneRow {
