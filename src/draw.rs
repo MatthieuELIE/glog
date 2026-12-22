@@ -70,15 +70,15 @@ fn graph_spans(cells: &[Cell], offset: usize, graph_width: usize, window_width: 
         .iter()
         .map(|cell| Span::styled(cell.symbol.to_string(), Style::new().fg(lane_color(cell.color))))
         .collect();
-    if window_width >= MIN_DIMMED_WINDOW {
-        if offset > 0 {
-            dim(spans.iter_mut().take(EDGE_CELLS));
-        }
-
-        if start + window_width < graph_width {
-            dim(spans.iter_mut().rev().take(EDGE_CELLS));
-        }
+    let dims_edges = window_width >= MIN_DIMMED_WINDOW;
+    if dims_edges && offset > 0 {
+        dim(spans.iter_mut().take(EDGE_CELLS));
     }
+
+    if dims_edges && start + window_width < graph_width {
+        dim(spans.iter_mut().rev().take(EDGE_CELLS));
+    }
+
     spans.push(Span::raw(" ".repeat(window_width.saturating_sub(spans.len()))));
 
     spans

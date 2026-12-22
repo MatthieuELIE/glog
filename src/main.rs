@@ -98,19 +98,26 @@ fn key_pressed(loading: &Loading, reading_show: bool, sliding: bool) -> io::Resu
     }
 }
 
+fn open_show(hash: &str, show: &mut Option<Reader<Shown>>, session: Session) -> Session {
+    stop_show(show);
+
+    match start_show(Path::new("."), hash) {
+        Ok(reader) => {
+            *show = Some(reader);
+
+            session
+        }
+        Err(message) => receive_show(session, Shown::Failed(message)),
+    }
+}
+
 fn run_effects(terminal: &mut DefaultTerminal, effects: Vec<Effect>, show: &mut Option<Reader<Shown>>, session: Session) -> io::Result<Session> {
     let mut session = session;
 
     for effect in effects {
         match effect {
             Effect::Copy(text) => terminal.backend_mut().write_all(osc52(&text).as_bytes())?,
-            Effect::Show(hash) => {
-                stop_show(show);
-                match start_show(Path::new("."), &hash) {
-                    Ok(reader) => *show = Some(reader),
-                    Err(message) => session = receive_show(session, Shown::Failed(message)),
-                }
-            }
+            Effect::Show(hash) => session = open_show(&hash, show, session),
             Effect::StopShow => stop_show(show),
         }
     }
@@ -169,24 +176,32 @@ fn event_loop(terminal: &mut DefaultTerminal, reader: &Reader, history: &mut His
     }
 }
 
+fn stopped() -> Loaded {
+    Loaded::Failed("git stopped unexpectedly".to_string())
+}
+
+fn receive_first(reader: &Reader, waiting: bool) -> Loaded {
+    let early = reader.events.recv_timeout(SLOW_START);
+    if !matches!(early, Err(RecvTimeoutError::Timeout)) {
+        return early.unwrap_or_else(|_| stopped());
+    }
+
+    if waiting {
+        eprint!("glog: reading history…");
+        let _ = io::stderr().flush();
+    }
+
+    reader.events.recv().unwrap_or_else(|_| stopped())
+}
+
 fn first_event(reader: &Reader) -> Loaded {
     let waiting = io::stderr().is_terminal();
-    let event = match reader.events.recv_timeout(SLOW_START) {
-        Ok(event) => Ok(event),
-        Err(RecvTimeoutError::Timeout) => {
-            if waiting {
-                eprint!("glog: reading history…");
-                let _ = io::stderr().flush();
-            }
-            reader.events.recv()
-        }
-        Err(RecvTimeoutError::Disconnected) => Err(std::sync::mpsc::RecvError),
-    };
+    let event = receive_first(reader, waiting);
     if waiting {
         eprint!("\r\x1b[2K");
     }
 
-    event.unwrap_or_else(|_| Loaded::Failed("git stopped unexpectedly".to_string()))
+    event
 }
 
 #[derive(Parser)]
