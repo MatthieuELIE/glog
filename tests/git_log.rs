@@ -588,6 +588,44 @@ fn a_git_note_adds_no_commit_to_the_history() {
 }
 
 #[test]
+fn a_ref_that_is_no_branch_remote_or_tag_adds_no_commit_to_the_history() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    for reference in ["refs/pull/1/head", "refs/remotes/origin/side", "refs/tags/v1"] {
+        dir.git(&["checkout", "-q", "--detach", "main"]);
+        dir.git(&["commit", "-q", "--allow-empty", "-m", reference]);
+        dir.git(&["update-ref", reference, "HEAD"]);
+    }
+    dir.git(&["checkout", "-q", "main"]);
+
+    let mut subjects = subjects_of(dir.path(), &[]);
+    subjects.sort();
+
+    assert_eq!(subjects, ["first", "refs/remotes/origin/side", "refs/tags/v1"]);
+}
+
+#[test]
+fn a_file_named_head_leaves_the_history_readable() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    std::fs::write(dir.path().join("HEAD"), "one").unwrap();
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["first"]);
+}
+
+#[test]
+fn a_branch_without_commit_leaves_the_other_branches_in_the_history() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    dir.git(&["switch", "-q", "--orphan", "fresh"]);
+
+    assert_eq!(subjects_of(dir.path(), &[]), ["first"]);
+}
+
+#[test]
 fn a_detached_head_outside_any_branch_stays_in_the_history() {
     let dir = TempDir::new();
     dir.git(&["init", "-q", "-b", "main"]);
