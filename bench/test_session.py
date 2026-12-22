@@ -1,6 +1,9 @@
+import errno
+import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import session
 
@@ -13,6 +16,31 @@ block.close()
 print("freed", flush=True)
 time.sleep(60)
 """
+
+
+class ReadOutput(unittest.TestCase):
+    def test_read_output_reads_nothing_from_a_pseudo_terminal_closed_on_linux(self):
+        with mock.patch.object(os, "read", side_effect=OSError(errno.EIO, "Input/output error")):
+            self.assertEqual(session.read_output(0), b"")
+
+    def test_read_output_raises_any_other_read_error(self):
+        read_end, write_end = os.pipe()
+        self.addCleanup(os.close, read_end)
+        self.addCleanup(os.close, write_end)
+
+        with self.assertRaises(OSError):
+            session.read_output(write_end)
+
+
+class Play(unittest.TestCase):
+    def test_play_stops_at_the_first_key_that_got_no_frame(self):
+        keys = [("j", b"j"), ("n", b"n"), ("k", b"k")]
+
+        with mock.patch.object(session, "key_latency", side_effect=[0.001, None, 0.001]) as key_latency:
+            timings = session.play(0, keys, 1)
+
+        self.assertEqual(timings, [("j", 1.0), ("n", None)])
+        self.assertEqual(key_latency.call_args_list, [mock.call(0, b"j", 1), mock.call(0, b"n", 1)])
 
 
 class Memory(unittest.TestCase):

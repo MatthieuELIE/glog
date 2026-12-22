@@ -24,14 +24,19 @@ def generate(path, commits, branches):
     subprocess.run(["git", "commit-graph", "write", "--reachable"], cwd=path, check=True, stderr=subprocess.DEVNULL)
 
 
+def remove_folder(path):
+    if path.exists():
+        shutil.rmtree(path)
+
+
 def ensure(size):
     path = ROOT / f"repo-{size}"
     if (path / "HEAD").is_file() and (path / "config").is_file():
         return path
 
-    shutil.rmtree(path, ignore_errors=True)
+    remove_folder(path)
     partial = ROOT / f"repo-{size}.partial"
-    shutil.rmtree(partial, ignore_errors=True)
+    remove_folder(partial)
     generate(partial, *SIZES[size])
     partial.rename(path)
 

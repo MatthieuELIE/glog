@@ -1,5 +1,6 @@
 """Run a program in a pseudo-terminal, send it keys and wait for its frames."""
 import ctypes
+import errno
 import os
 import pty
 import select
@@ -28,8 +29,11 @@ def start(binary, directory, columns, rows):
 def read_output(master):
     try:
         return os.read(master, 65536)
-    except OSError:
+    except OSError as error:
         # Linux reports a closed pseudo-terminal as an error, macOS as an empty read.
+        if error.errno != errno.EIO:
+            raise
+
         return b""
 
 
