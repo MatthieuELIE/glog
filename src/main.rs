@@ -57,18 +57,17 @@ fn drain_show(show: &mut Option<Reader<Shown>>, session: Session) -> Session {
     let mut session = session;
 
     while let Some(reader) = show {
-        match reader.events.try_recv() {
-            Ok(Shown::Lines(lines)) => session = receive_show(session, Shown::Lines(lines)),
-            Ok(last) => {
-                session = receive_show(session, last);
-                *show = None;
-            }
+        let event = match reader.events.try_recv() {
+            Ok(event) => event,
             Err(TryRecvError::Empty) => break,
-            Err(TryRecvError::Disconnected) => {
-                session = receive_show(session, Shown::Failed("git stopped unexpectedly".to_string()));
-                *show = None;
-            }
+            Err(TryRecvError::Disconnected) => Shown::Failed("git stopped unexpectedly".to_string()),
+        };
+
+        if !matches!(event, Shown::Lines(_)) {
+            *show = None;
         }
+
+        session = receive_show(session, event);
     }
 
     session
@@ -228,68 +227,56 @@ fn filter_text(cli: &Cli, branch: &str) -> String {
     }
 }
 
-fn main() -> ExitCode {
-    let cli = Cli::parse();
+fn status_context(cli: &Cli) -> Result<StatusContext, String> {
+    let identity = identity(Path::new("."))?;
 
-    let revisions = match launch_revisions(&cli) {
-        Ok(revisions) => revisions,
-        Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::FAILURE;
-        }
-    };
+    Ok(StatusContext {
+        filter: filter_text(cli, &identity.branch),
+        identity,
+    })
+}
 
-    let reader = match start(Path::new("."), &revisions) {
-        Ok(reader) => reader,
-        Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let context = match identity(Path::new(".")) {
-        Ok(identity) => StatusContext {
-            filter: filter_text(&cli, &identity.branch),
-            identity,
-        },
-        Err(message) => {
-            reader.stop();
-            eprintln!("{message}");
-            return ExitCode::FAILURE;
-        }
-    };
-
+fn first_history(reader: &Reader, filter: &str) -> Result<History, String> {
     let mut history = History::default();
-    match first_event(&reader) {
+
+    match first_event(reader) {
         Loaded::Commits(commits) => commits.into_iter().for_each(|commit| history.push(commit)),
-        Loaded::Done => {
-            eprintln!("{}", empty_filter_message(&context.filter));
-            return ExitCode::FAILURE;
-        }
-        Loaded::Failed(message) => {
-            eprintln!("{message}");
-            return ExitCode::FAILURE;
-        }
+        Loaded::Done => return Err(empty_filter_message(filter)),
+        Loaded::Failed(message) => return Err(message),
     }
 
+    Ok(history)
+}
+
+fn run_terminal(reader: &Reader, history: &mut History, context: &StatusContext) -> Result<(), String> {
     let now = clock_seconds();
-    let mut terminal = match ratatui::try_init() {
-        Ok(terminal) => terminal,
-        Err(error) => {
-            reader.stop();
-            eprintln!("{error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let result = event_loop(&mut terminal, &reader, &mut history, &context, now);
+    let mut terminal = ratatui::try_init().map_err(|error| error.to_string())?;
+    let result = event_loop(&mut terminal, reader, history, context, now);
     ratatui::restore();
+
+    result.map_err(|error| error.to_string())
+}
+
+fn show_history(cli: &Cli, reader: &Reader) -> Result<(), String> {
+    let context = status_context(cli)?;
+    let mut history = first_history(reader, &context.filter)?;
+
+    run_terminal(reader, &mut history, &context)
+}
+
+fn run(cli: &Cli) -> Result<(), String> {
+    let reader = start(Path::new("."), &launch_revisions(cli)?)?;
+    let result = show_history(cli, &reader);
     reader.stop();
 
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
-    }
+    result
+}
+
+fn main() -> ExitCode {
+    let Err(message) = run(&Cli::parse()) else {
+        return ExitCode::SUCCESS;
+    };
+    eprintln!("{message}");
+
+    ExitCode::FAILURE
 }
