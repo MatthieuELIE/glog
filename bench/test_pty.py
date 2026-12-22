@@ -1,4 +1,5 @@
 """Drive the real glog binary in a pseudo-terminal and read its screen."""
+import functools
 import os
 import re
 import subprocess
@@ -26,17 +27,22 @@ GIT_ENVIRONMENT = {
     "GIT_COMMITTER_DATE": COMMIT_DATE,
 }
 INHERITED_GIT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
-binary = None
+
+
+@functools.cache
+def glog_binary():
+    """The path in GLOG_BINARY, else the debug binary, built on the first call."""
+    binary = os.environ.get("GLOG_BINARY")
+    if binary:
+        return binary
+
+    subprocess.run(["cargo", "build", "--locked", "--quiet"], cwd=PROJECT, check=True)
+
+    return str(PROJECT / "target" / "debug" / "glog")
 
 
 def setUpModule():
-    global binary
-    binary = os.environ.get("GLOG_BINARY")
-    if binary:
-        return
-
-    subprocess.run(["cargo", "build", "--locked", "--quiet"], cwd=PROJECT, check=True)
-    binary = str(PROJECT / "target" / "debug" / "glog")
+    glog_binary()
 
 
 def git(directory, *arguments):
@@ -71,7 +77,7 @@ class Glog:
         if long_diff_lines:
             commit_long_file(directory.name, long_diff_lines)
 
-        self.process, self.master = session.start(binary, directory.name, COLUMNS, ROWS)
+        self.process, self.master = session.start(glog_binary(), directory.name, COLUMNS, ROWS)
         test.addCleanup(self.close)
         self.screen = screen.Screen(COLUMNS, ROWS)
         self.test = test
