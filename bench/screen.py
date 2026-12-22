@@ -64,9 +64,13 @@ class Screen:
         for character in text:
             if character == "\r":
                 self.column = 0
-            elif character == "\n":
+                continue
+
+            if character == "\n":
                 self.row = min(self.row + 1, self.rows - 1)
-            elif character >= " ":
+                continue
+
+            if character >= " ":
                 self.put(character)
 
     def put(self, character):
@@ -80,17 +84,29 @@ class Screen:
         if final in "Hf":
             self.row = min(max(count - 1, 0), self.rows - 1)
             self.column = max(column_parameter(numbers) - 1, 0)
-        elif final == "A":
+            return
+
+        if final == "A":
             self.row = max(self.row - count, 0)
-        elif final == "B":
+            return
+
+        if final == "B":
             self.row = min(self.row + count, self.rows - 1)
-        elif final == "C":
+            return
+
+        if final == "C":
             self.column += count
-        elif final == "D":
+            return
+
+        if final == "D":
             self.column = max(self.column - count, 0)
-        elif final == "J" and numbers[0] == 2:
+            return
+
+        if final == "J" and numbers[0] == 2:
             self.cells = [[" "] * self.columns for _ in range(self.rows)]
-        elif final == "K":
+            return
+
+        if final == "K":
             self.erase_line(numbers[0])
 
     def erase_line(self, mode):
