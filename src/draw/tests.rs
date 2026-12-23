@@ -2511,18 +2511,18 @@ fn opened(keys: &str) -> Vec<Input> {
 fn text_from(buffer: &Buffer, y: u16, left: u16) -> String {
     let text: String = (left..buffer.area.width).map(|x| buffer[(x, y)].symbol().to_string()).collect();
 
-    text.trim_end().to_string()
+    text.trim_end_matches('│').trim_end().to_string()
 }
 
 #[test]
 fn enter_opens_the_detail_panel_with_the_full_hash_the_author_the_relative_date_and_the_subject_of_the_selected_commit() {
-    let buffer = draw_inputs(&header_log(), 100, 5, &opened("j"));
+    let buffer = draw_inputs(&header_log(), 100, 7, &opened("j"));
 
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
-    assert_eq!(text_from(&buffer, 1, 40), "Ann  14d");
-    assert_eq!(text_from(&buffer, 2, 40), "");
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 4, 40), "");
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
+    assert_eq!(text_from(&buffer, 2, 42), "Ann  14d");
+    assert_eq!(text_from(&buffer, 3, 42), "");
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 5, 42), "");
 }
 
 const MANTLE: Color = Color::Rgb(0x18, 0x18, 0x25);
@@ -2547,13 +2547,18 @@ fn the_panel_covers_the_right_sixty_percent_of_the_list_over_a_list_drawn_as_wit
 }
 
 #[test]
-fn under_a_hundred_columns_the_panel_covers_the_whole_list() {
-    let buffer = draw_inputs(&header_log(), 99, 5, &opened("j"));
+fn under_a_hundred_columns_the_panel_covers_the_whole_list_without_frame_between_two_blank_rows() {
+    let lines = numbered(20);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let buffer = draw_inputs(&header_log(), 99, 9, &[opened("j"), vec![show(&lines)]].concat());
 
-    for y in 0..5 {
+    for y in 0..9 {
         assert_eq!(mantle_columns(&buffer, y), (0..99).collect::<Vec<u16>>(), "{y}");
     }
-    assert_eq!(text_from(&buffer, 0, 0), full_hash('2'));
+    assert_eq!(text_from(&buffer, 0, 0), "");
+    assert_eq!(text_from(&buffer, 1, 0), full_hash('2'));
+    assert_eq!(text_from(&buffer, 7, 0), "line 2");
+    assert_eq!(text_from(&buffer, 8, 0), "");
 }
 
 #[test]
@@ -2572,21 +2577,28 @@ fn the_status_line_stays_visible_and_unchanged_under_the_panel() {
 }
 
 #[test]
-fn the_panel_has_the_mantle_background_on_every_cell_and_no_border() {
-    let buffer = draw_inputs(&header_log(), 100, 5, &opened(""));
+fn the_panel_opens_in_a_thin_rounded_surface1_frame_with_one_blank_column_on_each_side() {
+    let buffer = draw_inputs(&header_log(), 100, 9, &opened(""));
+    let row = |y: u16| (40..100).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>();
 
-    for y in 0..5 {
+    assert_eq!(row(0), format!("╭{}╮", "─".repeat(58)));
+    assert_eq!(row(1), format!("│ {:<56} │", full_hash('1')));
+    assert_eq!(row(2), format!("│ {:<56} │", "Bartholomew  3d"));
+    assert_eq!(row(7), format!("│ {} │", " ".repeat(56)));
+    assert_eq!(row(8), format!("╰{}╯", "─".repeat(58)));
+    for (x, y) in [(40, 0), (70, 0), (99, 0), (40, 4), (99, 4), (40, 8), (99, 8)] {
+        assert_eq!(buffer[(x, y)].fg, SURFACE1, "{x} {y}");
+    }
+    for y in 0..9 {
         assert_eq!(mantle_columns(&buffer, y), (40..100).collect::<Vec<u16>>(), "{y}");
     }
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('1'));
-    assert_eq!(text_from(&buffer, 1, 40), "Bartholomew  3d");
 }
 
 #[test]
 fn the_panel_opens_while_the_history_is_still_loading() {
     let buffer = draw_inputs_identified(&header_log(), 100, 5, &opened("j"), &Loading::Reading, &StatusContext::default());
 
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
     assert!(last_row(&buffer).ends_with("2/2… "));
 }
 
@@ -2715,7 +2727,7 @@ fn show_failed(message: &str) -> Input {
 }
 
 fn panel_with(lines: &[&str]) -> Buffer {
-    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(lines)]].concat())
+    draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(lines)]].concat())
 }
 
 #[test]
@@ -2731,13 +2743,13 @@ fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
         "+one",
     ]);
 
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 4, 40), "");
-    assert_eq!(text_from(&buffer, 5, 40), "body text");
-    assert_eq!(text_from(&buffer, 7, 40), "---");
-    assert_eq!(text_from(&buffer, 8, 40), " f.txt | 1 +");
-    assert_eq!(text_from(&buffer, 10, 40), "diff --git a/f.txt b/f.txt");
-    assert_eq!(text_from(&buffer, 12, 40), "+one");
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 5, 42), "");
+    assert_eq!(text_from(&buffer, 6, 42), "body text");
+    assert_eq!(text_from(&buffer, 8, 42), "---");
+    assert_eq!(text_from(&buffer, 9, 42), " f.txt | 1 +");
+    assert_eq!(text_from(&buffer, 11, 42), "diff --git a/f.txt b/f.txt");
+    assert_eq!(text_from(&buffer, 13, 42), "+one");
 }
 
 #[test]
@@ -2753,17 +2765,17 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
         "+new",
     ]);
 
-    assert_eq!(buffer[(40, 5)].fg, TEXT);
-    assert!(buffer[(40, 5)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(40, 6)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 7)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 8)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 9)].fg, BLUE);
-    assert_eq!(buffer[(40, 10)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 11)].fg, RED);
-    assert_eq!(buffer[(40, 12)].fg, GREEN);
-    for y in 5..=12 {
-        assert_eq!(buffer[(40, y)].bg, MANTLE, "{y}");
+    assert_eq!(buffer[(42, 6)].fg, TEXT);
+    assert!(buffer[(42, 6)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 8)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 9)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 10)].fg, BLUE);
+    assert_eq!(buffer[(42, 11)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 12)].fg, RED);
+    assert_eq!(buffer[(42, 13)].fg, GREEN);
+    for y in 6..=13 {
+        assert_eq!(buffer[(42, y)].bg, MANTLE, "{y}");
     }
 }
 
@@ -2771,25 +2783,25 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
 fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
 
-    assert_eq!(buffer[(40, 7)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 8)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 8)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 9)].fg, SUBTEXT);
 }
 
 #[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
-    assert_eq!(buffer[(40, 7)].fg, RED);
-    assert_eq!(buffer[(40, 8)].fg, GREEN);
+    assert_eq!(buffer[(42, 8)].fg, RED);
+    assert_eq!(buffer[(42, 9)].fg, GREEN);
 }
 
 #[test]
 fn a_second_file_header_is_bold_text_and_its_own_header_lines_are_context() {
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "+x", "diff --git a/g b/g", "--- a/g"]);
 
-    assert_eq!(buffer[(40, 8)].fg, TEXT);
-    assert!(buffer[(40, 8)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(40, 9)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 9)].fg, TEXT);
+    assert!(buffer[(42, 9)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buffer[(42, 10)].fg, SUBTEXT);
 }
 
 #[test]
@@ -2805,13 +2817,13 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
         "  - item",
     ]);
 
-    assert_eq!(buffer[(40, 6)].fg, BLUE);
-    assert_eq!(buffer[(40, 7)].fg, GREEN);
-    assert_eq!(buffer[(40, 8)].fg, GREEN);
-    assert_eq!(buffer[(40, 9)].fg, RED);
-    assert_eq!(buffer[(40, 10)].fg, RED);
-    assert_eq!(buffer[(40, 11)].fg, SUBTEXT);
-    assert_eq!(buffer[(40, 12)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 7)].fg, BLUE);
+    assert_eq!(buffer[(42, 8)].fg, GREEN);
+    assert_eq!(buffer[(42, 9)].fg, GREEN);
+    assert_eq!(buffer[(42, 10)].fg, RED);
+    assert_eq!(buffer[(42, 11)].fg, RED);
+    assert_eq!(buffer[(42, 12)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 13)].fg, SUBTEXT);
 }
 
 #[test]
@@ -2819,41 +2831,41 @@ fn a_line_wider_than_the_panel_is_cut_without_wrapping() {
     let long = format!("+{}", "x".repeat(80));
     let buffer = panel_with(&["diff --git a/f b/f", "@@ -0,0 +1 @@", &long, "+next"]);
 
-    assert_eq!(text_from(&buffer, 7, 40), format!("+{}", "x".repeat(59)));
-    assert_eq!(text_from(&buffer, 8, 40), "+next");
+    assert_eq!(text_from(&buffer, 8, 42), format!("+{}", "x".repeat(55)));
+    assert_eq!(text_from(&buffer, 9, 42), "+next");
 }
 
 #[test]
 fn a_tab_fills_the_cells_up_to_the_next_multiple_of_four() {
     let buffer = panel_with(&["+\tx", "+ab\tx", "+abcd\tx", "\u{e9}\tx"]);
 
-    assert_eq!(text_from(&buffer, 5, 40), "+   x");
-    assert_eq!(text_from(&buffer, 6, 40), "+ab x");
-    assert_eq!(text_from(&buffer, 7, 40), "+abcd   x");
-    assert_eq!(text_from(&buffer, 8, 40), "\u{e9}   x");
+    assert_eq!(text_from(&buffer, 6, 42), "+   x");
+    assert_eq!(text_from(&buffer, 7, 42), "+ab x");
+    assert_eq!(text_from(&buffer, 8, 42), "+abcd   x");
+    assert_eq!(text_from(&buffer, 9, 42), "\u{e9}   x");
 }
 
 #[test]
 fn two_tabs_on_one_line_each_fill_up_to_the_next_multiple_of_four() {
     let buffer = panel_with(&["+\tx\ty"]);
 
-    assert_eq!(text_from(&buffer, 5, 40), "+   x   y");
+    assert_eq!(text_from(&buffer, 6, 42), "+   x   y");
 }
 
 #[test]
 fn an_invisible_format_character_in_a_diff_line_is_drawn_as_its_code_point() {
     let buffer = panel_with(&["+admin\u{202e} \u{2066}x", "+zw\u{200b}sp", "+bom\u{feff}"]);
 
-    assert_eq!(text_from(&buffer, 5, 40), "+admin<U+202E> <U+2066>x");
-    assert_eq!(text_from(&buffer, 6, 40), "+zw<U+200B>sp");
-    assert_eq!(text_from(&buffer, 7, 40), "+bom<U+FEFF>");
+    assert_eq!(text_from(&buffer, 6, 42), "+admin<U+202E> <U+2066>x");
+    assert_eq!(text_from(&buffer, 7, 42), "+zw<U+200B>sp");
+    assert_eq!(text_from(&buffer, 8, 42), "+bom<U+FEFF>");
 }
 
 #[test]
 fn a_zero_width_joiner_in_a_diff_line_keeps_a_composed_emoji_whole() {
     let buffer = panel_with(&["+\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"]);
 
-    let drawn: String = (40..60).map(|x| buffer[(x, 5)].symbol().to_string()).collect();
+    let drawn: String = (42..60).map(|x| buffer[(x, 6)].symbol().to_string()).collect();
 
     assert!(drawn.contains("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"));
     assert!(!drawn.contains("<U+200D>"));
@@ -2862,42 +2874,43 @@ fn a_zero_width_joiner_in_a_diff_line_keeps_a_composed_emoji_whole() {
 #[test]
 fn l_replaces_a_wide_character_cut_in_two_by_a_space() {
     let line = format!("abc\u{5c71}\u{2026}{}", "x".repeat(70));
-    let buffer = draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&[&line])], typed("l")].concat());
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&[&line])], typed("l")].concat());
 
-    assert_eq!(text_from(&buffer, 5, 40), format!(" \u{2026}{}", "x".repeat(58)));
+    assert_eq!(text_from(&buffer, 6, 42), format!(" \u{2026}{}", "x".repeat(54)));
 }
 
 #[test]
 fn lines_arriving_in_several_batches_are_appended_in_order() {
     let inputs = [opened("j"), vec![show(&["first"]), show(&["second", "third"]), show_done()]].concat();
 
-    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
 
-    assert_eq!(text_from(&buffer, 5, 40), "first");
-    assert_eq!(text_from(&buffer, 6, 40), "second");
-    assert_eq!(text_from(&buffer, 7, 40), "third");
+    assert_eq!(text_from(&buffer, 6, 42), "first");
+    assert_eq!(text_from(&buffer, 7, 42), "second");
+    assert_eq!(text_from(&buffer, 8, 42), "third");
 }
 
 #[test]
 fn a_failure_of_git_show_is_written_in_red_under_the_header_that_stays() {
     let inputs = [opened("j"), vec![show_failed("fatal: bad object abc\nsecond line")]].concat();
 
-    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
 
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 5, 40), "fatal: bad object abc");
-    assert_eq!(text_from(&buffer, 6, 40), "second line");
-    assert_eq!(buffer[(40, 5)].fg, RED);
-    assert_eq!(buffer[(40, 6)].fg, RED);
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 6, 42), "fatal: bad object abc");
+    assert_eq!(text_from(&buffer, 7, 42), "second line");
+    assert_eq!(buffer[(42, 6)].fg, RED);
+    assert_eq!(buffer[(42, 7)].fg, RED);
 }
 
 #[test]
 fn lines_past_the_bottom_of_the_panel_are_not_drawn() {
-    let buffer = draw_inputs(&header_log(), 100, 7, &[opened("j"), vec![show(&["a", "b", "c", "d"])]].concat());
+    let buffer = draw_inputs(&header_log(), 100, 9, &[opened("j"), vec![show(&["a", "b", "c", "d"])]].concat());
 
-    assert_eq!(text_from(&buffer, 5, 40), "a");
-    assert_eq!(text_from(&buffer, 6, 40), "b");
+    assert_eq!(text_from(&buffer, 6, 42), "a");
+    assert_eq!(text_from(&buffer, 7, 42), "b");
+    assert_eq!(row_text(&buffer, 8).chars().skip(40).collect::<String>(), format!("╰{}╯", "─".repeat(58)));
 }
 
 #[test]
@@ -2936,7 +2949,17 @@ fn the_panel_slides_in_from_the_right_edge_by_its_left_edge_only() {
             assert_eq!(halfway[(x, y)], without[(x, y)], "{x} {y}");
         }
     }
-    assert_eq!(text_from(&halfway, 0, 70), "eeeeeeee0000000000000000000000");
+    assert_eq!(text_from(&halfway, 1, 72), "eeeeeeee00000000000000000000");
+}
+
+#[test]
+fn the_frame_slides_with_the_panel_its_right_side_past_the_edge_until_it_is_fully_open() {
+    let halfway = draw_inputs(&header_log(), 100, 5, &[enter(), elapsed(60)]);
+    let row = |y: u16| (70..100).map(|x| halfway[(x, y)].symbol().to_string()).collect::<String>();
+
+    assert_eq!(row(0), format!("╭{}", "─".repeat(29)));
+    assert_eq!(row(1), format!("│ {}", &full_hash('1')[..28]));
+    assert_eq!(row(4), format!("╰{}", "─".repeat(29)));
 }
 
 #[test]
@@ -2965,7 +2988,7 @@ fn the_panel_slides_back_to_the_right_edge_when_it_closes_and_is_still_drawn_mea
         assert_eq!(mantle_columns(&halfway, y), (70..100).collect::<Vec<u16>>(), "{y}");
         assert_eq!(mantle_columns(&gone, y), Vec::<u16>::new(), "{y}");
     }
-    assert_eq!(text_from(&halfway, 0, 70), "eeeeeeee0000000000000000000000");
+    assert_eq!(text_from(&halfway, 1, 72), "eeeeeeee00000000000000000000");
 }
 
 #[test]
@@ -3015,23 +3038,23 @@ fn scrolled_panel(count: usize, keys: &str) -> Buffer {
     let lines = numbered(count);
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
 
-    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&lines)], typed(keys)].concat())
+    draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed(keys)].concat())
 }
 
 #[test]
 fn j_with_the_panel_open_scrolls_the_diff_one_line_and_keeps_the_header() {
     let buffer = scrolled_panel(20, "jj");
 
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 5, 40), "line 3");
-    assert_eq!(text_from(&buffer, 13, 40), "line 11");
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 6, 42), "line 3");
+    assert_eq!(text_from(&buffer, 14, 42), "line 11");
 }
 
 #[test]
 fn j_with_the_panel_open_leaves_the_selected_commit_where_it_was() {
     let buffer = scrolled_panel(20, "j");
 
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
 
@@ -3039,36 +3062,36 @@ fn j_with_the_panel_open_leaves_the_selected_commit_where_it_was() {
 fn k_with_the_panel_open_scrolls_the_diff_back_one_line() {
     let buffer = scrolled_panel(20, "jjjk");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 3");
+    assert_eq!(text_from(&buffer, 6, 42), "line 3");
 }
 
 #[test]
 fn k_at_the_top_of_the_diff_stays_there() {
     let buffer = scrolled_panel(20, "kk");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
 }
 
 #[test]
 fn j_stops_when_the_last_line_of_the_diff_is_at_the_bottom_of_the_panel() {
     let buffer = scrolled_panel(20, &"j".repeat(30));
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 12");
-    assert_eq!(text_from(&buffer, 13, 40), "line 20");
+    assert_eq!(text_from(&buffer, 6, 42), "line 12");
+    assert_eq!(text_from(&buffer, 14, 42), "line 20");
 }
 
 #[test]
 fn j_does_not_scroll_a_diff_that_fits_in_the_panel() {
     let buffer = scrolled_panel(9, "jjj");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
 }
 
 #[test]
 fn a_scroll_stopped_at_the_bottom_needs_one_k_to_move_back_up() {
     let buffer = scrolled_panel(20, &format!("{}k", "j".repeat(30)));
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 11");
+    assert_eq!(text_from(&buffer, 6, 42), "line 11");
 }
 
 fn ctrl(key: char, times: usize) -> Vec<Input> {
@@ -3079,16 +3102,16 @@ fn half_paged_panel(count: usize, chords: &[Input]) -> Buffer {
     let lines = numbered(count);
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
 
-    draw_inputs(&header_log(), 100, 14, &[opened("j"), vec![show(&lines)], chords.to_vec()].concat())
+    draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], chords.to_vec()].concat())
 }
 
 #[test]
 fn ctrl_d_with_the_panel_open_scrolls_the_diff_half_the_panel_height_and_leaves_the_selection() {
     let buffer = half_paged_panel(30, &ctrl('d', 1));
 
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 5, 40), "line 8");
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 6, 42), "line 8");
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
 
@@ -3096,38 +3119,38 @@ fn ctrl_d_with_the_panel_open_scrolls_the_diff_half_the_panel_height_and_leaves_
 fn ctrl_u_with_the_panel_open_scrolls_the_diff_back_half_the_panel_height() {
     let buffer = half_paged_panel(30, &[ctrl('d', 2), ctrl('u', 1)].concat());
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 8");
+    assert_eq!(text_from(&buffer, 6, 42), "line 8");
 }
 
 #[test]
 fn ctrl_u_at_the_top_of_the_diff_stays_there() {
     let buffer = half_paged_panel(30, &ctrl('u', 2));
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
 }
 
 #[test]
 fn ctrl_d_stops_when_the_last_line_of_the_diff_is_at_the_bottom_of_the_panel() {
     let buffer = half_paged_panel(20, &ctrl('d', 5));
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 12");
-    assert_eq!(text_from(&buffer, 13, 40), "line 20");
+    assert_eq!(text_from(&buffer, 6, 42), "line 12");
+    assert_eq!(text_from(&buffer, 14, 42), "line 20");
 }
 
 #[test]
 fn ctrl_d_does_not_scroll_a_diff_that_fits_in_the_panel() {
     let buffer = half_paged_panel(9, &ctrl('d', 2));
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
 }
 
 #[test]
 fn capital_g_with_the_panel_open_goes_to_the_end_of_the_diff_and_leaves_the_selection() {
     let buffer = scrolled_panel(30, "G");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 22");
-    assert_eq!(text_from(&buffer, 13, 40), "line 30");
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 6, 42), "line 22");
+    assert_eq!(text_from(&buffer, 14, 42), "line 30");
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
 
@@ -3135,7 +3158,7 @@ fn capital_g_with_the_panel_open_goes_to_the_end_of_the_diff_and_leaves_the_sele
 fn g_with_the_panel_open_goes_back_to_the_start_of_the_diff() {
     let buffer = scrolled_panel(30, "Gg");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
 
@@ -3143,7 +3166,7 @@ fn g_with_the_panel_open_goes_back_to_the_start_of_the_diff() {
 fn capital_g_does_not_scroll_a_diff_that_fits_in_the_panel() {
     let buffer = scrolled_panel(9, "G");
 
-    assert_eq!(text_from(&buffer, 5, 40), "line 1");
+    assert_eq!(text_from(&buffer, 6, 42), "line 1");
 }
 
 fn alphabet(width: usize) -> String {
@@ -3154,7 +3177,7 @@ fn wide_panel(width: usize, keys: &str) -> Buffer {
     draw_inputs(
         &header_log(),
         100,
-        14,
+        16,
         &[opened("j"), vec![show(&[&alphabet(width)])], typed(keys)].concat(),
     )
 }
@@ -3163,9 +3186,9 @@ fn wide_panel(width: usize, keys: &str) -> Buffer {
 fn l_with_the_panel_open_scrolls_the_diff_four_columns_and_keeps_the_header() {
     let buffer = wide_panel(70, "l");
 
-    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[4..64]);
-    assert_eq!(text_from(&buffer, 3, 40), "second subject");
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('2'));
+    assert_eq!(text_from(&buffer, 6, 42), alphabet(70)[4..60]);
+    assert_eq!(text_from(&buffer, 4, 42), "second subject");
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('2'));
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
 
@@ -3173,21 +3196,34 @@ fn l_with_the_panel_open_scrolls_the_diff_four_columns_and_keeps_the_header() {
 fn l_stops_when_the_widest_line_ends_at_the_right_edge_of_the_panel() {
     let buffer = wide_panel(70, "llllll");
 
-    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[10..70]);
+    assert_eq!(text_from(&buffer, 6, 42), alphabet(70)[14..70]);
 }
 
 #[test]
 fn h_scrolls_back_and_stops_at_the_first_column() {
     let buffer = wide_panel(70, "llhhhh");
 
-    assert_eq!(text_from(&buffer, 5, 40), alphabet(70)[..60]);
+    assert_eq!(text_from(&buffer, 6, 42), alphabet(70)[..56]);
 }
 
 #[test]
 fn l_does_not_scroll_a_diff_narrower_than_the_panel() {
     let buffer = wide_panel(50, "l");
 
-    assert_eq!(text_from(&buffer, 5, 40), alphabet(50));
+    assert_eq!(text_from(&buffer, 6, 42), alphabet(50));
+}
+
+#[test]
+fn without_frame_the_diff_scrolls_to_the_last_row_inside_the_blank_one_and_to_the_full_width() {
+    let mut lines = numbered(20);
+    lines.push(alphabet(120));
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let inputs = [opened("j"), vec![show(&lines)], typed(&format!("G{}", "l".repeat(10)))].concat();
+
+    let buffer = draw_inputs(&header_log(), 99, 16, &inputs);
+
+    assert_eq!(text_from(&buffer, 14, 0), alphabet(120)[21..120]);
+    assert_eq!(text_from(&buffer, 15, 0), "");
 }
 
 fn shown_hash(name: &str) -> String {
@@ -3256,16 +3292,16 @@ fn capital_j_shows_the_new_header_at_once_without_the_old_diff_and_scrolled_back
     lines.push(&wide);
     let inputs = [opened("j"), vec![show(&lines)], typed("jjjlll"), typed("K")].concat();
 
-    let buffer = draw_inputs(&header_log(), 100, 14, &inputs);
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
 
-    assert_eq!(text_from(&buffer, 0, 40), full_hash('1'));
-    assert_eq!(text_from(&buffer, 3, 40), "first subject");
-    assert!((5..14).all(|y| text_from(&buffer, y, 40).is_empty()));
+    assert_eq!(text_from(&buffer, 1, 42), full_hash('1'));
+    assert_eq!(text_from(&buffer, 4, 42), "first subject");
+    assert!((6..15).all(|y| text_from(&buffer, y, 42).is_empty()));
 
-    let refilled = draw_inputs(&header_log(), 100, 14, &[inputs, vec![show(&["new 1", "new 2"])]].concat());
+    let refilled = draw_inputs(&header_log(), 100, 16, &[inputs, vec![show(&["new 1", "new 2"])]].concat());
 
-    assert_eq!(text_from(&refilled, 5, 40), "new 1");
-    assert_eq!(text_from(&refilled, 6, 40), "new 2");
+    assert_eq!(text_from(&refilled, 6, 42), "new 1");
+    assert_eq!(text_from(&refilled, 7, 42), "new 2");
 }
 
 #[test]
@@ -3330,26 +3366,26 @@ fn keeps_the_lane_of_a_commit_whose_parent_is_not_in_the_log_open_to_the_last_ro
 fn after_g_and_a_taller_terminal_the_panel_shows_a_full_page_and_j_keeps_the_diff_where_it_is() {
     let lines = numbered(100);
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let before = [opened("j"), vec![show(&lines)], typed("G"), vec![Input::Resize(100, 40)]].concat();
+    let before = [opened("j"), vec![show(&lines)], typed("G"), vec![Input::Resize(100, 42)]].concat();
 
-    let grown = draw_inputs(&header_log(), 100, 14, &before);
-    let moved = draw_inputs(&header_log(), 100, 14, &[before, typed("j")].concat());
+    let grown = draw_inputs(&header_log(), 100, 16, &before);
+    let moved = draw_inputs(&header_log(), 100, 16, &[before, typed("j")].concat());
 
-    assert_eq!(text_from(&grown, 5, 40), "line 66");
-    assert_eq!(text_from(&grown, 39, 40), "line 100");
-    assert_eq!(text_from(&moved, 5, 40), "line 66");
-    assert_eq!(text_from(&moved, 39, 40), "line 100");
+    assert_eq!(text_from(&grown, 6, 42), "line 66");
+    assert_eq!(text_from(&grown, 40, 42), "line 100");
+    assert_eq!(text_from(&moved, 6, 42), "line 66");
+    assert_eq!(text_from(&moved, 40, 42), "line 100");
 }
 
 #[test]
 fn after_a_wider_terminal_l_keeps_the_diff_where_it_is() {
-    let before = [opened("j"), vec![show(&[&alphabet(100)])], typed("llllll"), vec![Input::Resize(150, 14)]].concat();
+    let before = [opened("j"), vec![show(&[&alphabet(100)])], typed("llllll"), vec![Input::Resize(150, 16)]].concat();
 
-    let grown = draw_inputs(&header_log(), 100, 14, &before);
-    let moved = draw_inputs(&header_log(), 100, 14, &[before, typed("l")].concat());
+    let grown = draw_inputs(&header_log(), 100, 16, &before);
+    let moved = draw_inputs(&header_log(), 100, 16, &[before, typed("l")].concat());
 
-    assert_eq!(text_from(&grown, 5, 60), alphabet(100)[10..100]);
-    assert_eq!(text_from(&moved, 5, 60), alphabet(100)[10..100]);
+    assert_eq!(text_from(&grown, 6, 62), alphabet(100)[14..100]);
+    assert_eq!(text_from(&moved, 6, 62), alphabet(100)[14..100]);
 }
 
 #[test]
@@ -3363,7 +3399,7 @@ fn the_header_rows_are_the_header_lines_and_the_blank_line_under_them() {
 }
 
 #[test]
-fn the_diff_rows_are_the_terminal_height_less_the_status_line_and_the_header() {
-    assert_eq!(panel_diff_rows(20), 14);
+fn the_diff_rows_are_the_terminal_height_less_the_status_line_the_two_panel_edges_and_the_header() {
+    assert_eq!(panel_diff_rows(20), 12);
     assert_eq!(panel_diff_rows(3), 0);
 }

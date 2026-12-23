@@ -5,13 +5,13 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, List, ListItem, Paragraph},
+    widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     date::relative,
-    geometry::{CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_width, window_width},
+    geometry::{CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_framed, panel_inner, panel_width, window_width},
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
@@ -227,9 +227,32 @@ fn diff_style(kind: Kind) -> Style {
     }
 }
 
+/// The frame's sides still on screen while `hidden` columns of the panel are past the right edge.
+fn frame_borders(hidden: u16) -> Borders {
+    if hidden > 0 {
+        return Borders::ALL - Borders::RIGHT;
+    }
+
+    Borders::ALL
+}
+
+fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
+    let block = Block::new().style(Style::new().bg(MANTLE));
+    if !panel_framed(terminal_width) {
+        return block;
+    }
+
+    block
+        .borders(frame_borders(hidden))
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(SURFACE1))
+}
+
 fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, history: &History, now: i64) {
     let [_, full] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
     let area = Rect { x: full.x + hidden, ..full };
+    let shown = area.intersection(list_area);
+    let content = panel_inner(area, list_area.width).intersection(list_area);
     let mut lines = header_lines(history, panel.row, now);
     lines.push(Line::default());
     lines.extend(
@@ -240,8 +263,9 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
             .map(|line| Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind))),
     );
 
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).style(Style::new().bg(MANTLE)), area);
+    frame.render_widget(Clear, shown);
+    frame.render_widget(panel_block(list_area.width, hidden), shown);
+    frame.render_widget(Paragraph::new(lines), content);
 }
 
 fn render_list(frame: &mut Frame, list_area: Rect, history: &History, session: &Session, now: i64) {
