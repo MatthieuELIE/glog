@@ -62,7 +62,7 @@ fn panel_of(count: usize, width: usize) -> Panel {
 
 #[test]
 fn fit_panel_pulls_the_scroll_back_when_the_panel_grew_taller() {
-    let bottom = scroll(panel_of(30, 10), true, 100, 10);
+    let bottom = scroll(panel_of(30, 10), true, 100, 10, 10);
     assert_eq!(bottom.scroll, 20);
 
     assert_eq!(fit_panel(bottom, 25, 10).scroll, 5);

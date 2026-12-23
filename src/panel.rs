@@ -1,6 +1,6 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::visible::reveal;
+use crate::{text::wrap, visible::reveal};
 
 mod banner;
 mod gutter;
@@ -41,6 +41,8 @@ pub enum Row<'a> {
     Total(&'a [FileCount]),
     File(&'a FileCount),
     Banner(&'a Banner),
+    /// The part of a line of git's failure that fits in the panel's width.
+    Failure(&'a str),
 }
 
 /// What a line of the message or of the diff is, which decides its colour.
@@ -123,14 +125,14 @@ fn last_sideways(panel: &Panel, panel_width: usize) -> usize {
     widest.saturating_sub(panel_width)
 }
 
-fn last_scroll(panel: &Panel, diff_height: usize) -> usize {
-    rows(panel).count().saturating_sub(diff_height)
+fn last_scroll(panel: &Panel, diff_height: usize, panel_width: usize) -> usize {
+    rows(panel, panel_width).count().saturating_sub(diff_height)
 }
 
 /// Brings the scroll and the sideways offset back inside the bounds the panel's size allows, after the terminal grew.
 pub fn fit_panel(panel: Panel, diff_height: usize, panel_width: usize) -> Panel {
     Panel {
-        scroll: panel.scroll.min(last_scroll(&panel, diff_height)),
+        scroll: panel.scroll.min(last_scroll(&panel, diff_height, panel_width)),
         sideways: panel.sideways.min(last_sideways(&panel, panel_width)),
         ..panel
     }
@@ -152,10 +154,10 @@ pub fn scroll_sideways(panel: Panel, right: bool, step: usize, panel_width: usiz
 }
 
 /// Scrolls the diff `step` lines down or up, never past its first line or the one that fills the panel's last row.
-pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize) -> Panel {
+pub fn scroll(panel: Panel, down: bool, step: usize, diff_height: usize, panel_width: usize) -> Panel {
     if down {
         return Panel {
-            scroll: panel.scroll.saturating_add(step).min(last_scroll(&panel, diff_height)),
+            scroll: panel.scroll.saturating_add(step).min(last_scroll(&panel, diff_height, panel_width)),
             ..panel
         };
     }
@@ -333,24 +335,24 @@ fn push_line(panel: Panel, text: &str) -> Panel {
     }
 }
 
-/// The rows under the header from the first one: the message, the file list, then the diff.
-pub fn rows(panel: &Panel) -> impl Iterator<Item = Row<'_>> {
+/// The rows under the header from the first one: the message, the file list, then the diff, a failure of git wrapped to `panel_width`.
+pub fn rows(panel: &Panel, panel_width: usize) -> impl Iterator<Item = Row<'_>> {
     let (message, patch) = panel.lines.split_at(panel.message_len);
 
     message
         .iter()
         .map(Row::Text)
         .chain(list_rows(&panel.files, !message.is_empty()))
-        .chain(patch.iter().flat_map(|line| patch_rows(line, &panel.banners)))
+        .chain(patch.iter().flat_map(move |line| patch_rows(line, &panel.banners, panel_width)))
 }
 
 /// The banner of the file the first row on screen belongs to, when that row is a line of its diff.
-fn stuck_banner(panel: &Panel) -> Option<&Banner> {
-    let Some(Row::Text(_)) = rows(panel).nth(panel.scroll) else {
+fn stuck_banner(panel: &Panel, panel_width: usize) -> Option<&Banner> {
+    let Some(Row::Text(_) | Row::Failure(_)) = rows(panel, panel_width).nth(panel.scroll) else {
         return None;
     };
 
-    rows(panel)
+    rows(panel, panel_width)
         .take(panel.scroll)
         .filter_map(|row| match row {
             Row::Banner(banner) => Some(banner),
@@ -360,21 +362,26 @@ fn stuck_banner(panel: &Panel) -> Option<&Banner> {
 }
 
 /// The rows shown in the `height` rows under the header, the banner of the file being read taking the place of the first one once scrolled out.
-pub fn visible_rows(panel: &Panel, height: usize) -> impl Iterator<Item = Row<'_>> {
-    let stuck = stuck_banner(panel).filter(|_| height > 1).map(Row::Banner);
+pub fn visible_rows(panel: &Panel, height: usize, panel_width: usize) -> impl Iterator<Item = Row<'_>> {
+    let stuck = stuck_banner(panel, panel_width).filter(|_| height > 1).map(Row::Banner);
     let covered = usize::from(stuck.is_some());
 
-    stuck.into_iter().chain(rows(panel).skip(panel.scroll + covered)).take(height)
+    stuck
+        .into_iter()
+        .chain(rows(panel, panel_width).skip(panel.scroll + covered))
+        .take(height)
 }
 
-/// The rows of one line of the diff: a banner takes a blank one above it.
-fn patch_rows<'a>(line: &'a Line, banners: &'a [Banner]) -> impl Iterator<Item = Row<'a>> {
+/// The rows of one line of the diff: a banner takes a blank one above it, a failure as many as its text needs.
+fn patch_rows<'a>(line: &'a Line, banners: &'a [Banner], panel_width: usize) -> impl Iterator<Item = Row<'a>> {
     let rows = match line.kind {
         Kind::File(index) => [Some(Row::Blank), banners.get(index).map(Row::Banner)],
+        Kind::Failure => [None, None],
         _ => [Some(Row::Text(line)), None],
     };
+    let failure = (line.kind == Kind::Failure).then(|| wrap(&line.text, panel_width));
 
-    rows.into_iter().flatten()
+    rows.into_iter().flatten().chain(failure.into_iter().flatten().map(Row::Failure))
 }
 
 fn list_rows(files: &[FileCount], under_message: bool) -> impl Iterator<Item = Row<'_>> {

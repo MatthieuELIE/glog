@@ -1,3 +1,5 @@
+use std::iter::successors;
+
 use unicode_width::UnicodeWidthStr;
 
 pub const ELLIPSIS: char = '…';
@@ -77,3 +79,23 @@ pub fn wrap_in_two(text: &str, width: usize) -> Vec<String> {
 
     vec![first.to_string(), truncate(rest, width)]
 }
+
+/// The first line of `text` within `width` columns and the rest, or all of `text` when not one character fits.
+fn next_line(text: &str, width: usize) -> (&str, &str) {
+    if text.width() <= width || fitting(text, width).is_empty() {
+        return (text, "");
+    }
+
+    split_line(text, width)
+}
+
+/// `text` on as many lines of `width` columns as it needs.
+pub fn wrap(text: &str, width: usize) -> impl Iterator<Item = &str> {
+    successors(Some(next_line(text, width)), move |&(_, rest)| {
+        (!rest.is_empty()).then(|| next_line(rest, width))
+    })
+    .map(|(line, _)| line)
+}
+
+#[cfg(test)]
+mod tests;
