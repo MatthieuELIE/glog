@@ -3,6 +3,12 @@
 Notable changes to `glog`, most recent first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The detail panel opens in a thin rounded frame that sets it apart from the list. Under 100 columns, where it covers the whole list, it has a blank row at the top and at the bottom instead.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

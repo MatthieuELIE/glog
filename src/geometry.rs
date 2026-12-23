@@ -1,9 +1,13 @@
+use ratatui::layout::{Margin, Rect};
+
 pub const CELLS_PER_LANE: usize = 2;
 pub const EDGE_CELLS: usize = 2;
 pub const MIN_DIMMED_WINDOW: usize = 5;
 pub const STATUS_ROWS: u16 = 1;
 const PANEL_PERCENT: usize = 60;
 const FULL_PANEL_BELOW: u16 = 100;
+const PANEL_EDGE_ROWS: u16 = 1;
+const FRAME_SIDE_COLUMNS: u16 = 2;
 
 pub fn list_height(terminal_height: usize) -> usize {
     terminal_height.saturating_sub(usize::from(STATUS_ROWS))
@@ -56,8 +60,33 @@ pub fn panel_width(width: u16) -> u16 {
     u16::try_from(usize::from(width) * PANEL_PERCENT / 100).unwrap_or(width)
 }
 
+/// Whether a terminal `width` columns wide leaves room beside the panel to frame it.
+pub fn panel_framed(width: u16) -> bool {
+    width >= FULL_PANEL_BELOW
+}
+
+fn panel_side_columns(width: u16) -> u16 {
+    if panel_framed(width) {
+        return FRAME_SIDE_COLUMNS;
+    }
+
+    0
+}
+
+/// What `panel` keeps for its content inside its frame and blank columns, or between its two blank rows, in a terminal `width` columns wide.
+pub fn panel_inner(panel: Rect, width: u16) -> Rect {
+    panel.inner(Margin::new(panel_side_columns(width), PANEL_EDGE_ROWS))
+}
+
 pub fn panel_columns(terminal_width: usize) -> usize {
-    usize::from(panel_width(u16::try_from(terminal_width).unwrap_or(u16::MAX)))
+    let width = u16::try_from(terminal_width).unwrap_or(u16::MAX);
+
+    usize::from(panel_width(width).saturating_sub(2 * panel_side_columns(width)))
+}
+
+/// The rows inside the panel's frame or blank rows in a terminal `terminal_height` rows high.
+pub fn panel_rows(terminal_height: usize) -> usize {
+    list_height(terminal_height).saturating_sub(usize::from(2 * PANEL_EDGE_ROWS))
 }
 
 /// The rows the header and the blank line under it take at the top of the panel.
@@ -65,5 +94,5 @@ pub const HEADER_ROWS: usize = 5;
 
 /// The rows of the diff the panel shows in a terminal `terminal_height` rows high.
 pub fn panel_diff_rows(terminal_height: usize) -> usize {
-    list_height(terminal_height).saturating_sub(HEADER_ROWS)
+    panel_rows(terminal_height).saturating_sub(HEADER_ROWS)
 }

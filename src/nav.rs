@@ -3,7 +3,7 @@ use std::time::Duration;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    geometry::{list_height, max_offset, panel_columns, panel_diff_rows, reveal_offset},
+    geometry::{list_height, max_offset, panel_columns, panel_diff_rows, panel_rows, reveal_offset},
     history::History,
     panel::{Panel, Shown, fit_panel, receive, scroll, scroll_sideways},
     search::{Search, complete, next_after, previous_before, scan},
@@ -57,7 +57,7 @@ pub fn draws_without_key(loading: &Loading, reading_show: bool, sliding: bool) -
 }
 
 pub fn page(terminal_height: usize) -> usize {
-    (list_height(terminal_height) / 2).max(1)
+    half_page(list_height(terminal_height))
 }
 
 fn select(view: View, selected: usize) -> View {
@@ -320,12 +320,16 @@ fn scrolls_panel(character: char, control: bool) -> bool {
     matches!((character, control), ('j' | 'k' | 'g' | 'G' | 'h' | 'l', false) | ('d' | 'u', true))
 }
 
+fn half_page(rows: usize) -> usize {
+    (rows / 2).max(1)
+}
+
 fn scroll_panel(panel: Panel, character: char, control: bool, terminal_width: usize, terminal_height: usize) -> Panel {
     let rows = panel_diff_rows(terminal_height);
 
     match (character, control) {
         ('j' | 'k', false) => scroll(panel, character == 'j', 1, rows),
-        ('d' | 'u', true) => scroll(panel, character == 'd', page(terminal_height), rows),
+        ('d' | 'u', true) => scroll(panel, character == 'd', half_page(panel_rows(terminal_height)), rows),
         ('g' | 'G', false) => scroll(panel, character == 'G', usize::MAX, rows),
         ('h' | 'l', false) => scroll_sideways(panel, character == 'l', SIDEWAYS_STEP, panel_columns(terminal_width)),
         _ => panel,
