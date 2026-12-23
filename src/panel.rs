@@ -2,9 +2,15 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::visible::reveal;
 
+mod banner;
+mod listing;
 mod numstat;
+pub use banner::{Banner, Change};
+use banner::{amend, is_file_header, is_technical, open_banner};
+pub use listing::{BINARY, Widest, counter_texts, shown_name};
+use listing::{widen, widen_rejoined};
 pub use numstat::FileCount;
-use numstat::parse_numstat;
+use numstat::{parse_numstat, rejoin};
 
 const TAB_STOP: usize = 4;
 
@@ -30,6 +36,7 @@ pub enum Row<'a> {
     Blank,
     Total(&'a [FileCount]),
     File(&'a FileCount),
+    Banner(&'a Banner),
 }
 
 /// What a line of the message or of the diff is, which decides its colour.
@@ -39,7 +46,8 @@ pub enum Kind {
     Add,
     Remove,
     Hunk,
-    File,
+    /// The place of the banner at this index of the panel's banners, on a line without text.
+    File(usize),
     Context,
     Failure,
 }
@@ -59,6 +67,10 @@ pub struct Panel {
     pub lines: Vec<Line>,
     /// The files of the commit with their counters, in git's order.
     pub files: Vec<FileCount>,
+    /// The widths of the columns of `files`.
+    pub widest: Widest,
+    /// The banners of the files of the diff received so far, in the diff's order.
+    pub banners: Vec<Banner>,
     /// The number of lines of `lines` that belong to the message, which the file list goes under.
     message_len: usize,
     section: Section,
@@ -76,6 +88,8 @@ impl Panel {
             row,
             lines: Vec::new(),
             files: Vec::new(),
+            widest: Widest::default(),
+            banners: Vec::new(),
             message_len: 0,
             section: Section::Message,
             scroll: 0,
@@ -164,17 +178,7 @@ fn changed_kind(prefix: &str) -> Kind {
     Kind::Context
 }
 
-fn is_file_header(text: &str) -> bool {
-    ["diff --git ", "diff --cc ", "diff --combined "]
-        .iter()
-        .any(|prefix| text.starts_with(prefix))
-}
-
 fn classify(text: &str, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
-    if is_file_header(text) {
-        return (Kind::File, None);
-    }
-
     if text.starts_with("@@") {
         return (Kind::Hunk, Some(text.chars().take_while(|&character| character == '@').count() - 1));
     }
@@ -214,12 +218,51 @@ fn push_message(panel: Panel, text: &str) -> Panel {
     }
 }
 
+fn push_banner(panel: Panel, header: &str) -> Panel {
+    let banner = open_banner(header);
+    let widest = widen_rejoined(panel.widest, &panel.files, &banner.path);
+    let files = rejoin(panel.files, &banner.path);
+    let mut banners = panel.banners;
+    let kind = Kind::File(banners.len());
+    banners.push(banner);
+    let opened = Panel {
+        files,
+        widest,
+        banners,
+        hunk_columns: None,
+        ..panel
+    };
+
+    append(opened, kind, "")
+}
+
+/// Keeps git's technical line out of the lines, adding what it says to the banner it follows.
+fn push_technical(panel: Panel, text: &str) -> Panel {
+    let mut banners = panel.banners;
+    if let Some(banner) = banners.pop() {
+        banners.push(amend(banner, text));
+    }
+
+    Panel { banners, ..panel }
+}
+
 fn push_patch(panel: Panel, text: &str) -> Panel {
+    let panel = Panel {
+        section: Section::Patch,
+        ..panel
+    };
+    if is_file_header(text) {
+        return push_banner(panel, text);
+    }
+
+    if panel.hunk_columns.is_none() && is_technical(text) {
+        return push_technical(panel, text);
+    }
+
     let (kind, hunk_columns) = classify(text, panel.hunk_columns);
 
     Panel {
         hunk_columns,
-        section: Section::Patch,
         ..append(panel, kind, text)
     }
 }
@@ -232,10 +275,11 @@ fn push_file(panel: Panel, text: &str) -> Panel {
     let Some(file) = parse_numstat(text) else {
         return push_patch(panel, text);
     };
+    let widest = widen(panel.widest, &file);
     let mut files = panel.files;
     files.push(file);
 
-    Panel { files, ..panel }
+    Panel { files, widest, ..panel }
 }
 
 fn push_line(panel: Panel, text: &str) -> Panel {
@@ -254,16 +298,25 @@ pub fn rows(panel: &Panel) -> impl Iterator<Item = Row<'_>> {
         .iter()
         .map(Row::Text)
         .chain(list_rows(&panel.files, !message.is_empty()))
-        .chain(patch.iter().map(Row::Text))
+        .chain(patch.iter().flat_map(|line| patch_rows(line, &panel.banners)))
+}
+
+/// The rows of one line of the diff: a banner takes a blank one above it.
+fn patch_rows<'a>(line: &'a Line, banners: &'a [Banner]) -> impl Iterator<Item = Row<'a>> {
+    let rows = match line.kind {
+        Kind::File(index) => [Some(Row::Blank), banners.get(index).map(Row::Banner)],
+        _ => [Some(Row::Text(line)), None],
+    };
+
+    rows.into_iter().flatten()
 }
 
 fn list_rows(files: &[FileCount], under_message: bool) -> impl Iterator<Item = Row<'_>> {
     let listed = !files.is_empty();
     let gap = (listed && under_message).then_some(Row::Blank);
     let total = listed.then_some(Row::Total(files));
-    let end = listed.then_some(Row::Blank);
 
-    gap.into_iter().chain(total).chain(files.iter().map(Row::File)).chain(end)
+    gap.into_iter().chain(total).chain(files.iter().map(Row::File))
 }
 
 /// Adds what the reader of `git show` sent to the panel.

@@ -26,7 +26,9 @@ use crate::{
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
+mod banner;
 mod file_list;
+use banner::banner_line;
 use file_list::{file_line, path_width, total_line};
 
 const DATE_WIDTH: usize = 4;
@@ -251,8 +253,7 @@ fn diff_style(kind: Kind) -> Style {
         Kind::Add => Style::new().fg(GREEN),
         Kind::Remove | Kind::Failure => Style::new().fg(RED),
         Kind::Hunk => Style::new().fg(BLUE),
-        Kind::File => Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
-        Kind::Context => Style::new().fg(SUBTEXT),
+        Kind::Context | Kind::File(_) => Style::new().fg(SUBTEXT),
         Kind::Message => Style::new().fg(TEXT),
     }
 }
@@ -278,19 +279,25 @@ fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
         .border_style(Style::new().fg(SURFACE1))
 }
 
-fn row_line(row: Row, sideways: usize, path_width: usize) -> Line<'static> {
+fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<'static> {
     match row {
-        Row::Text(line) => Line::styled(from_column(&line.text, sideways), diff_style(line.kind)),
+        Row::Text(line) => Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind)),
         Row::Blank => Line::default(),
         Row::Total(files) => total_line(files),
         Row::File(file) => file_line(file, path_width),
+        Row::Banner(banner) => banner_line(banner, &panel.files, columns),
     }
 }
 
-fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize) -> Vec<Line<'static>> {
+fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize, height: usize) -> Vec<Line<'static>> {
     let mut lines = header_lines(history, panel.row, now, columns);
-    let path_width = path_width(&panel.files, columns);
-    lines.extend(rows(panel).skip(panel.scroll).map(|row| row_line(row, panel.sideways, path_width)));
+    let path_width = path_width(panel.widest, columns);
+    lines.extend(
+        rows(panel)
+            .skip(panel.scroll)
+            .take(height)
+            .map(|row| row_line(row, panel, path_width, columns)),
+    );
 
     lines
 }
@@ -301,7 +308,7 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
     let shown = area.intersection(list_area);
     let content = panel_inner(area, list_area.width).intersection(list_area);
     let columns = panel_columns(usize::from(list_area.width));
-    let lines = panel_lines(history, panel, now, columns);
+    let lines = panel_lines(history, panel, now, columns, usize::from(content.height));
 
     frame.render_widget(Clear, shown);
     frame.render_widget(panel_block(list_area.width, hidden), shown);

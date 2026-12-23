@@ -71,6 +71,37 @@ fn file_count(path: &str, counts: Option<(usize, usize)>) -> FileCount {
     FileCount { path, old_path, counts }
 }
 
+fn is_split_name(file: &FileCount, path: &str) -> bool {
+    let Some(old) = &file.old_path else {
+        return false;
+    };
+
+    path.strip_prefix(old.as_str()).and_then(|rest| rest.strip_prefix(" => ")) == Some(file.path.as_str())
+}
+
+/// Whether one of the files is the one named `path`, read as a rename for its ` => `.
+pub fn splits(files: &[FileCount], path: &str) -> bool {
+    files.iter().any(|file| is_split_name(file, path))
+}
+
+/// The files with the one named `path` made whole again, when its ` => ` had it read as a rename.
+pub fn rejoin(files: Vec<FileCount>, path: &str) -> Vec<FileCount> {
+    files
+        .into_iter()
+        .map(|file| {
+            if !is_split_name(&file, path) {
+                return file;
+            }
+
+            FileCount {
+                path: path.to_string(),
+                old_path: None,
+                ..file
+            }
+        })
+        .collect()
+}
+
 /// Reads a `--numstat` line, or nothing when the line is not one.
 pub fn parse_numstat(line: &str) -> Option<FileCount> {
     let mut fields = line.splitn(3, '\t');

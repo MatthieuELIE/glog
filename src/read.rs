@@ -386,6 +386,8 @@ pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
             "--no-show-signature",
             "--no-textconv",
             "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
             "--numstat",
             "--patch",
             "--format=%b%x00",
