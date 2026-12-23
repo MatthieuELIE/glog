@@ -17,7 +17,7 @@ use crate::{
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
-    panel::{Kind, Panel, Row, rows},
+    panel::{Kind, Panel, Row, visible_rows},
     parse::{Ref, RefKind},
     search::{Search, find, find_in_hash},
     slide,
@@ -292,12 +292,8 @@ fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<
 fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize, height: usize) -> Vec<Line<'static>> {
     let mut lines = header_lines(history, panel.row, now, columns);
     let path_width = path_width(panel.widest, columns);
-    lines.extend(
-        rows(panel)
-            .skip(panel.scroll)
-            .take(height)
-            .map(|row| row_line(row, panel, path_width, columns)),
-    );
+    let diff_height = height.saturating_sub(lines.len());
+    lines.extend(visible_rows(panel, diff_height).map(|row| row_line(row, panel, path_width, columns)));
 
     lines
 }

@@ -3575,6 +3575,84 @@ fn a_commit_without_a_file_has_no_file_list() {
     assert!((5..15).all(|y| text_from(&buffer, y, 42).is_empty()));
 }
 
+/// The panel after `inputs`, over two files of twelve lines each, `a1` to `a12` then `b1` to `b12`, in a terminal `height` rows high.
+fn two_files_after(height: u16, inputs: Vec<Input>) -> Buffer {
+    let lines: Vec<String> = ["\0", "", "12\t0\ta", "12\t0\tb", "", "diff --git a/a b/a"]
+        .into_iter()
+        .map(str::to_string)
+        .chain((1..=12).map(|number| format!("a{number}")))
+        .chain(["diff --git a/b b/b".to_string()])
+        .chain((1..=12).map(|number| format!("b{number}")))
+        .collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    draw_inputs(&header_log(), 100, height, &[opened("j"), vec![show(&lines)], inputs].concat())
+}
+
+/// The rows `first` to `last` of the panel in a terminal 100 columns wide.
+fn panel_texts(buffer: &Buffer, first: u16, last: u16) -> Vec<String> {
+    (first..=last).map(|y| text_from(buffer, y, 42)).collect()
+}
+
+#[test]
+fn the_banner_of_the_file_being_read_stays_under_the_header_as_j_and_k_scroll() {
+    let down = two_files_after(16, typed("jjjjjj"));
+    let back = two_files_after(16, typed("jjjjjjk"));
+
+    assert_eq!(panel_texts(&down, 4, 5), [banner("a", "+12"), "a3".to_string()]);
+    assert_eq!(down[(42, 4)].bg, SURFACE0);
+    assert_eq!(panel_texts(&back, 4, 5), [banner("a", "+12"), "a2".to_string()]);
+}
+
+#[test]
+fn the_stuck_banner_gives_way_to_the_next_files_banner() {
+    let last_line = two_files_after(16, typed(&"j".repeat(16)));
+    let gap = two_files_after(16, typed(&"j".repeat(17)));
+    let past = two_files_after(16, typed(&"j".repeat(19)));
+
+    assert_eq!(panel_texts(&last_line, 4, 6), [banner("a", "+12"), String::new(), banner("b", "+12")]);
+    assert_eq!(panel_texts(&gap, 4, 6), [String::new(), banner("b", "+12"), "b1".to_string()]);
+    assert_eq!(panel_texts(&past, 4, 5), [banner("b", "+12"), "b2".to_string()]);
+}
+
+#[test]
+fn no_banner_is_stuck_while_the_message_or_the_file_list_is_at_the_top() {
+    let list = two_files_after(16, typed("j"));
+    let message = two_files_after(16, typed(""));
+
+    assert_eq!(panel_texts(&message, 4, 4), ["2 files  +24"]);
+    assert_eq!(panel_texts(&list, 4, 4), ["  a  +12"]);
+}
+
+#[test]
+fn ctrl_d_ctrl_u_g_and_capital_g_keep_the_banner_of_the_file_being_read() {
+    let half_down = two_files_after(16, ctrl('d', 1));
+    let half_back = two_files_after(16, [ctrl('d', 2), ctrl('u', 1)].concat());
+    let bottom = two_files_after(16, typed("G"));
+    let top = two_files_after(16, typed("Gg"));
+
+    assert_eq!(panel_texts(&half_down, 4, 5), [banner("a", "+12"), "a4".to_string()]);
+    assert_eq!(panel_texts(&half_back, 4, 5), [banner("a", "+12"), "a4".to_string()]);
+    assert_eq!(panel_texts(&bottom, 4, 5), [banner("b", "+12"), "b3".to_string()]);
+    assert_eq!(text_from(&bottom, 14, 42), "b12");
+    assert_eq!(text_from(&top, 4, 42), "2 files  +24");
+}
+
+#[test]
+fn a_diff_of_one_row_shows_its_line_rather_than_the_stuck_banner() {
+    let bottom = two_files_after(6, typed("G"));
+
+    assert_eq!(text_from(&bottom, 4, 42), "b12");
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_skip_no_line_under_the_stuck_banner_of_a_short_terminal() {
+    let under_banner = |chords: Vec<Input>| text_from(&two_files_after(7, chords), 5, 42);
+
+    assert_eq!([4, 5, 6].map(|times| under_banner(ctrl('d', times))), ["a1", "a2", "a3"]);
+    assert_eq!(under_banner([ctrl('d', 6), ctrl('u', 1)].concat()), "a2");
+}
+
 /// A banner of the 56 columns inside the frame of a panel in a terminal 100 columns wide.
 fn banner(left: &str, right: &str) -> String {
     let filler = 56 - 2 - left.width() - right.width();
@@ -3710,7 +3788,7 @@ fn capital_g_reaches_the_last_line_of_a_diff_with_banners() {
 
     let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
 
-    assert_eq!(text_from(&buffer, 4, 42), "x");
+    assert_eq!(text_from(&buffer, 4, 42), banner("a", "+1"));
     assert_eq!(text_from(&buffer, 14, 42), "last");
 }
 
