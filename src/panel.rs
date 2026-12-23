@@ -301,6 +301,29 @@ pub fn rows(panel: &Panel) -> impl Iterator<Item = Row<'_>> {
         .chain(patch.iter().flat_map(|line| patch_rows(line, &panel.banners)))
 }
 
+/// The banner of the file the first row on screen belongs to, when that row is a line of its diff.
+fn stuck_banner(panel: &Panel) -> Option<&Banner> {
+    let Some(Row::Text(_)) = rows(panel).nth(panel.scroll) else {
+        return None;
+    };
+
+    rows(panel)
+        .take(panel.scroll)
+        .filter_map(|row| match row {
+            Row::Banner(banner) => Some(banner),
+            _ => None,
+        })
+        .last()
+}
+
+/// The rows shown in the `height` rows under the header, the banner of the file being read taking the place of the first one once scrolled out.
+pub fn visible_rows(panel: &Panel, height: usize) -> impl Iterator<Item = Row<'_>> {
+    let stuck = stuck_banner(panel).filter(|_| height > 1).map(Row::Banner);
+    let covered = usize::from(stuck.is_some());
+
+    stuck.into_iter().chain(rows(panel).skip(panel.scroll + covered)).take(height)
+}
+
 /// The rows of one line of the diff: a banner takes a blank one above it.
 fn patch_rows<'a>(line: &'a Line, banners: &'a [Banner]) -> impl Iterator<Item = Row<'a>> {
     let rows = match line.kind {

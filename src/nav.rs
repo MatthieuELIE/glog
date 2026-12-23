@@ -334,12 +334,17 @@ fn half_page(rows: usize) -> usize {
     (rows / 2).max(1)
 }
 
+/// Half the panel, short of the diff's height so that no line passes unseen under the stuck banner.
+fn panel_half_page(terminal_height: usize, diff_height: usize) -> usize {
+    half_page(panel_rows(terminal_height)).min(diff_height.saturating_sub(1)).max(1)
+}
+
 fn scroll_panel(panel: Panel, character: char, control: bool, history: &History, terminal_width: usize, terminal_height: usize) -> Panel {
     let rows = diff_rows(&panel, history, terminal_width, terminal_height);
 
     match (character, control) {
         ('j' | 'k', false) => scroll(panel, character == 'j', 1, rows),
-        ('d' | 'u', true) => scroll(panel, character == 'd', half_page(panel_rows(terminal_height)), rows),
+        ('d' | 'u', true) => scroll(panel, character == 'd', panel_half_page(terminal_height, rows), rows),
         ('g' | 'G', false) => scroll(panel, character == 'G', usize::MAX, rows),
         ('h' | 'l', false) => scroll_sideways(panel, character == 'l', SIDEWAYS_STEP, panel_columns(terminal_width)),
         _ => panel,
