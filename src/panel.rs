@@ -3,10 +3,14 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::visible::reveal;
 
 mod banner;
+mod gutter;
+mod hunk;
 mod listing;
 mod numstat;
 pub use banner::{Banner, Change};
 use banner::{amend, is_file_header, is_technical, open_banner};
+pub use gutter::{gutter_width, number_width};
+use hunk::{Hunk, number_line, open_hunk};
 pub use listing::{BINARY, Widest, counter_texts, shown_name};
 use listing::{widen, widen_rejoined};
 pub use numstat::FileCount;
@@ -55,7 +59,10 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub kind: Kind,
+    /// The line of the diff with its signs, or what follows the ranges of an `@@` line.
     pub text: String,
+    /// The number of the line in the file, the old one of a removed line.
+    pub number: Option<usize>,
 }
 
 /// The Detail panel opened over the list.
@@ -78,8 +85,10 @@ pub struct Panel {
     pub scroll: usize,
     /// The number of columns of the diff scrolled out of the left of the panel.
     pub sideways: usize,
-    /// The number of prefix columns of the lines of the current hunk, when inside one.
-    hunk_columns: Option<usize>,
+    /// The current hunk, when inside one.
+    hunk: Option<Hunk>,
+    /// The largest line number of the diff received so far.
+    pub largest_number: usize,
 }
 
 impl Panel {
@@ -94,13 +103,19 @@ impl Panel {
             section: Section::Message,
             scroll: 0,
             sideways: 0,
-            hunk_columns: None,
+            hunk: None,
+            largest_number: 0,
         }
     }
 }
 
 fn last_sideways(panel: &Panel, panel_width: usize) -> usize {
-    let widest = panel.lines.iter().map(|line| line.text.width()).max().unwrap_or(0);
+    let widest = panel
+        .lines
+        .iter()
+        .map(|line| gutter_width(line.kind, panel.largest_number) + line.text.width())
+        .max()
+        .unwrap_or(0);
 
     widest.saturating_sub(panel_width)
 }
@@ -182,37 +197,49 @@ fn changed_kind(prefix: &str) -> Kind {
     Kind::Context
 }
 
-fn classify(text: &str, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
-    if text.starts_with("@@") {
-        return (Kind::Hunk, Some(text.chars().take_while(|&character| character == '@').count() - 1));
-    }
-
-    let Some(columns) = hunk_columns else {
-        return (Kind::Context, None);
-    };
-
-    (changed_kind(&text.chars().take(columns).collect::<String>()), hunk_columns)
-}
-
-fn append(panel: Panel, kind: Kind, text: &str) -> Panel {
+fn append(panel: Panel, kind: Kind, text: &str, number: Option<usize>) -> Panel {
     let mut lines = panel.lines;
     lines.push(Line {
         kind,
         text: expand_tabs(text),
+        number,
     });
 
     Panel { lines, ..panel }
 }
 
+fn push_hunk(panel: Panel, header: &str) -> Panel {
+    let (hunk, function) = open_hunk(header);
+
+    Panel {
+        hunk: Some(hunk),
+        ..append(panel, Kind::Hunk, function, None)
+    }
+}
+
+fn push_code(panel: Panel, text: &str) -> Panel {
+    let Some(hunk) = panel.hunk else {
+        return append(panel, Kind::Context, text, None);
+    };
+    let kind = changed_kind(&text.chars().take(hunk.columns).collect::<String>());
+    let (hunk, number) = number_line(hunk, kind, text);
+
+    Panel {
+        hunk: Some(hunk),
+        largest_number: panel.largest_number.max(number.unwrap_or_default()),
+        ..append(panel, kind, text, number)
+    }
+}
+
 /// The message ends at the NUL byte the reader asks git to write after it.
 fn push_message(panel: Panel, text: &str) -> Panel {
     let Some((last, _)) = text.split_once('\0') else {
-        return append(panel, Kind::Message, text);
+        return append(panel, Kind::Message, text, None);
     };
 
     let panel = match last {
         "" => panel,
-        _ => append(panel, Kind::Message, last),
+        _ => append(panel, Kind::Message, last, None),
     };
 
     Panel {
@@ -233,11 +260,11 @@ fn push_banner(panel: Panel, header: &str) -> Panel {
         files,
         widest,
         banners,
-        hunk_columns: None,
+        hunk: None,
         ..panel
     };
 
-    append(opened, kind, "")
+    append(opened, kind, "", None)
 }
 
 /// Keeps git's technical line out of the lines, adding what it says to the banner it follows.
@@ -259,16 +286,15 @@ fn push_patch(panel: Panel, text: &str) -> Panel {
         return push_banner(panel, text);
     }
 
-    if panel.hunk_columns.is_none() && is_technical(text) {
+    if panel.hunk.is_none() && is_technical(text) {
         return push_technical(panel, text);
     }
 
-    let (kind, hunk_columns) = classify(text, panel.hunk_columns);
-
-    Panel {
-        hunk_columns,
-        ..append(panel, kind, text)
+    if text.starts_with("@@") {
+        return push_hunk(panel, text);
     }
+
+    push_code(panel, text)
 }
 
 fn push_file(panel: Panel, text: &str) -> Panel {
@@ -356,6 +382,7 @@ pub fn receive(panel: Panel, event: Shown) -> Panel {
             lines.extend(message.lines().map(|text| Line {
                 kind: Kind::Failure,
                 text: expand_tabs(text),
+                number: None,
             }));
 
             Panel { lines, ..panel }

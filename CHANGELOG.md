@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While the diff in the detail panel scrolls, the banner of the file being read stays under the header, in place of the first line on screen, until the next file's banner is reached.
 - Each file of the diff in the detail panel opens on a blank line and a full-width banner, its name in bold on the left and its counters on the right, in place of git's `diff --git`, `index`, `---`, `+++`, similarity and mode lines. The banner reads `a.txt → d/c.txt` for a rename, says `new` or `deleted` after the name, `binary` in place of the counters and `mode 100644 → 100755` for a change of permissions, and cuts a path too long for it at its start. `h` and `l` leave it in place.
 - Added lines of the diff in the detail panel have a dark green background and removed lines a dark red one, across the whole width of the panel.
+- Each line of code of the diff in the detail panel shows its line number, the old one for a removed line and the new one for the others, in a column that widens with the numbers. A `@@` line reads `⋯` followed by the function git names. In a conflicted merge only the lines present in the result have a number.
 
 ## [0.2.0] - 2026-12-23
 

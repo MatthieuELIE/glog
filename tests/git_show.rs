@@ -180,7 +180,8 @@ fn opens_a_banner_for_a_rename_a_binary_file_a_change_of_mode_and_an_accented_na
             banner_of("run.sh", Some(executable)),
         ]
     );
-    assert_eq!(line_texts(&panel), vec!["", "", "", "@@ -0,0 +1 @@", "+one", ""]);
+    assert_eq!(line_texts(&panel), vec!["", "", "", "", "+one", ""]);
+    assert_eq!(panel.lines[4].number, Some(1));
 }
 
 #[test]
