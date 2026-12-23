@@ -18,21 +18,33 @@ fn a_message_line_starting_like_a_diff_line_stays_message() {
 fn a_simple_diff_after_the_message_keeps_its_colours() {
     let kinds = kinds_of(&["@@ quoted", "\0", "diff --git a/f b/f", "@@ -1 +1 @@", "-old", "+new", " same"]);
 
-    assert_eq!(kinds, vec![Kind::Message, Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Context]);
+    assert_eq!(
+        kinds,
+        vec![Kind::Message, Kind::File(0), Kind::Hunk, Kind::Remove, Kind::Add, Kind::Context]
+    );
 }
 
 #[test]
 fn a_combined_diff_keeps_its_colours() {
     let kinds = kinds_of(&["\0", "diff --cc f", "@@@ -1 -1 +1 @@@", "- old", " +new", "++both", "  same"]);
 
-    assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Add, Kind::Context]);
+    assert_eq!(kinds, vec![Kind::File(0), Kind::Hunk, Kind::Remove, Kind::Add, Kind::Add, Kind::Context]);
 }
 
 #[test]
 fn a_combined_diff_marked_combined_keeps_its_colours() {
     let kinds = kinds_of(&["\0", "diff --combined f", "@@@ -1 -1 +1 @@@", "--x"]);
 
-    assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove]);
+    assert_eq!(kinds, vec![Kind::File(0), Kind::Hunk, Kind::Remove]);
+}
+
+#[test]
+fn a_merge_that_keeps_the_mode_of_its_first_parent_says_no_change_of_mode() {
+    let shown = Shown::Lines(["\0", "diff --cc f", "mode 100755,100644..100755"].map(String::from).to_vec());
+
+    let panel = receive(Panel::new(0), shown);
+
+    assert_eq!(panel.banners[0].change, None);
 }
 
 fn panel_of(count: usize, width: usize) -> Panel {

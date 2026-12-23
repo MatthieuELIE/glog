@@ -2,7 +2,7 @@ mod common;
 
 use common::TempDir;
 use glog::{
-    panel::{FileCount, Kind, Panel, Shown, receive},
+    panel::{Banner, Change, FileCount, Kind, Panel, Shown, receive},
     read::start_show,
 };
 use std::{
@@ -127,13 +127,103 @@ fn reads_a_binary_file_without_counters_and_a_rename_with_both_names() {
 }
 
 #[test]
-fn a_commit_without_a_file_has_no_file() {
+fn a_commit_without_a_file_has_no_file_and_no_banner() {
     let dir = repository_with_file(b"one\n");
     dir.git(&["commit", "-q", "--allow-empty", "-m", "nothing"]);
 
     let panel = panel_of_head(&dir);
 
-    assert_eq!((panel.files, panel.lines), (Vec::new(), Vec::new()));
+    assert_eq!((panel.files, panel.banners, panel.lines), (Vec::new(), Vec::new(), Vec::new()));
+}
+
+fn banner_of(path: &str, change: Option<Change>) -> Banner {
+    Banner {
+        path: path.to_string(),
+        old_path: None,
+        change,
+    }
+}
+
+fn line_texts(panel: &Panel) -> Vec<&str> {
+    panel.lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+#[test]
+fn opens_a_banner_for_a_rename_a_binary_file_a_change_of_mode_and_an_accented_name() {
+    let dir = repository_with_file(b"one\ntwo\nthree\n");
+    fs::write(dir.path().join("run.sh"), b"exit\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "before"]);
+    dir.git(&["mv", "f.txt", "g h.txt"]);
+    fs::write(dir.path().join("bin"), b"a\0b").unwrap();
+    fs::write(dir.path().join("né w.txt"), b"one\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["update-index", "--chmod=+x", "run.sh"]);
+    dir.git(&["commit", "-q", "-m", "after"]);
+
+    let panel = panel_of_head(&dir);
+
+    let renamed = Banner {
+        old_path: Some("f.txt".to_string()),
+        ..banner_of("g h.txt", None)
+    };
+    let executable = Change::Mode {
+        old: "100644".to_string(),
+        new: "100755".to_string(),
+    };
+    assert_eq!(
+        panel.banners,
+        vec![
+            banner_of("bin", Some(Change::New)),
+            renamed,
+            banner_of("né w.txt", Some(Change::New)),
+            banner_of("run.sh", Some(executable)),
+        ]
+    );
+    assert_eq!(line_texts(&panel), vec!["", "", "", "@@ -0,0 +1 @@", "+one", ""]);
+}
+
+#[test]
+fn reads_a_name_holding_an_arrow_as_one_name() {
+    let dir = repository_with_file(b"one\n");
+    fs::write(dir.path().join("x => y"), b"one\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "arrow"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!(panel.files, vec![counted("x => y", Some((1, 0)))]);
+}
+
+#[test]
+fn names_the_files_the_same_when_the_repository_drops_the_prefixes_of_a_diff() {
+    let dir = repository_with_file(b"one\n");
+    dir.git(&["config", "diff.noprefix", "true"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!(panel.banners, vec![banner_of("f.txt", Some(Change::New))]);
+}
+
+#[test]
+fn a_conflicting_merge_opens_a_banner_for_the_conflicting_file_alone_while_the_list_has_more() {
+    let dir = repository_with_file(b"one\n");
+    dir.git(&["switch", "-q", "-c", "side"]);
+    fs::write(dir.path().join("f.txt"), b"side\n").unwrap();
+    fs::write(dir.path().join("a.txt"), b"a\nb\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "side"]);
+    dir.git(&["switch", "-q", "main"]);
+    fs::write(dir.path().join("f.txt"), b"main\n").unwrap();
+    dir.git(&["commit", "-q", "-am", "main"]);
+    dir.git(&["merge", "-q", "--no-ff", "-X", "ours", "-m", "merge", "side"]);
+    fs::write(dir.path().join("f.txt"), b"both\n").unwrap();
+    dir.git(&["commit", "-q", "--amend", "-a", "--no-edit"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!(panel.banners, vec![banner_of("f.txt", None)]);
+    assert_eq!(panel.files, vec![counted("a.txt", Some((2, 0))), counted("f.txt", Some((1, 1)))]);
 }
 
 #[test]

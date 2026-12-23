@@ -2,24 +2,22 @@ use ratatui::{
     style::Style,
     text::{Line, Span},
 };
-use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    panel::FileCount,
+    panel::{BINARY, FileCount, Widest, counter_texts, shown_name},
     text::truncate_start,
     theme::{GREEN, OVERLAY, RED, SUBTEXT},
-    visible::reveal,
 };
 
 use super::pad;
 
 const INDENT: &str = "  ";
 const GAP: &str = "  ";
-const BINARY: &str = "binary";
 
-fn counter_spans((added, removed): (usize, usize)) -> Vec<Span<'static>> {
-    let added = (added > 0).then(|| Span::styled(format!("+{added}"), Style::new().fg(GREEN)));
-    let removed = (removed > 0).then(|| Span::styled(format!("-{removed}"), Style::new().fg(RED)));
+fn counter_spans(counts: (usize, usize)) -> Vec<Span<'static>> {
+    let [added, removed] = counter_texts(counts);
+    let added = added.map(|text| Span::styled(text, Style::new().fg(GREEN)));
+    let removed = removed.map(|text| Span::styled(text, Style::new().fg(RED)));
 
     added
         .into_iter()
@@ -51,15 +49,11 @@ pub(super) fn total_line(files: &[FileCount]) -> Line<'static> {
     Line::from(spans)
 }
 
-fn shown_name(file: &FileCount) -> String {
-    let Some(old) = &file.old_path else {
-        return reveal(&file.path);
-    };
-
-    reveal(&format!("{old} → {}", file.path))
+fn listed_name(file: &FileCount) -> String {
+    shown_name(file.old_path.as_deref(), &file.path)
 }
 
-fn file_counter_spans(file: &FileCount) -> Vec<Span<'static>> {
+pub(super) fn file_counter_spans(file: &FileCount) -> Vec<Span<'static>> {
     let Some(counts) = file.counts else {
         return vec![Span::styled(BINARY, Style::new().fg(OVERLAY))];
     };
@@ -68,19 +62,12 @@ fn file_counter_spans(file: &FileCount) -> Vec<Span<'static>> {
 }
 
 /// The width of the column of paths, which puts the counters of every file in the same column and leaves the widest ones inside `columns`.
-pub(super) fn path_width(files: &[FileCount], columns: usize) -> usize {
-    let widest_path = files.iter().map(|file| shown_name(file).width()).max().unwrap_or(0);
-    let widest_counters = files
-        .iter()
-        .map(|file| file_counter_spans(file).iter().map(Span::width).sum())
-        .max()
-        .unwrap_or(0);
-
-    widest_path.min(columns.saturating_sub(INDENT.len() + GAP.len() + widest_counters))
+pub(super) fn path_width(widest: Widest, columns: usize) -> usize {
+    widest.name.min(columns.saturating_sub(INDENT.len() + GAP.len() + widest.counters))
 }
 
 pub(super) fn file_line(file: &FileCount, path_width: usize) -> Line<'static> {
-    let path = truncate_start(&shown_name(file), path_width);
+    let path = truncate_start(&listed_name(file), path_width);
     let mut spans = vec![
         Span::raw(INDENT),
         Span::styled(pad(&path, path_width), Style::new().fg(SUBTEXT)),

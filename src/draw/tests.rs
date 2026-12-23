@@ -7,6 +7,7 @@ use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     style::{Color, Modifier},
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
     draw::render,
@@ -2859,14 +2860,14 @@ fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
     assert_eq!(text_from(&buffer, 6, 42), "1 file  +1");
     assert_eq!(text_from(&buffer, 7, 42), "  f.txt  +1");
     assert_eq!(text_from(&buffer, 8, 42), "");
-    assert_eq!(text_from(&buffer, 9, 42), "diff --git a/f.txt b/f.txt");
+    assert_eq!(text_from(&buffer, 9, 42), banner("f.txt", "+1"));
     assert_eq!(text_from(&buffer, 11, 42), "+one");
     assert_eq!(buffer[(42, 4)].fg, TEXT);
     assert_eq!(buffer[(42, 4)].bg, MANTLE);
 }
 
 #[test]
-fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context_subtext_on_the_panel_background() {
+fn added_lines_are_green_removed_red_hunks_blue_and_context_subtext_on_the_panel_background() {
     let buffer = panel_with(&[
         "\0",
         "diff --git a/f b/f",
@@ -2879,16 +2880,11 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
         "+new",
     ]);
 
-    assert_eq!(buffer[(42, 4)].fg, TEXT);
-    assert!(buffer[(42, 4)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(42, 5)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 6)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 6)].fg, BLUE);
     assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 8)].fg, BLUE);
-    assert_eq!(buffer[(42, 9)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 10)].fg, RED);
-    assert_eq!(buffer[(42, 11)].fg, GREEN);
-    for y in 4..=11 {
+    assert_eq!(buffer[(42, 8)].fg, RED);
+    assert_eq!(buffer[(42, 9)].fg, GREEN);
+    for y in [4, 6, 7, 8, 9] {
         assert_eq!(buffer[(42, y)].bg, MANTLE, "{y}");
     }
 }
@@ -2897,25 +2893,25 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
 fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
 
-    assert_eq!(buffer[(42, 6)].fg, SUBTEXT);
     assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 8)].fg, SUBTEXT);
 }
 
 #[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
-    assert_eq!(buffer[(42, 6)].fg, RED);
-    assert_eq!(buffer[(42, 7)].fg, GREEN);
+    assert_eq!(buffer[(42, 7)].fg, RED);
+    assert_eq!(buffer[(42, 8)].fg, GREEN);
 }
 
 #[test]
-fn a_second_file_header_is_bold_text_and_its_own_header_lines_are_context() {
+fn a_second_file_opens_its_own_banner_and_its_header_lines_are_hidden() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "+x", "diff --git a/g b/g", "--- a/g"]);
 
-    assert_eq!(buffer[(42, 7)].fg, TEXT);
-    assert!(buffer[(42, 7)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(42, 8)].fg, SUBTEXT);
+    assert_eq!(text_from(&buffer, 8, 42), "");
+    assert_eq!(text_from(&buffer, 9, 42), " g");
+    assert_eq!(text_from(&buffer, 10, 42), "");
 }
 
 #[test]
@@ -2932,13 +2928,13 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
         "  - item",
     ]);
 
-    assert_eq!(buffer[(42, 5)].fg, BLUE);
-    assert_eq!(buffer[(42, 6)].fg, GREEN);
+    assert_eq!(buffer[(42, 6)].fg, BLUE);
     assert_eq!(buffer[(42, 7)].fg, GREEN);
-    assert_eq!(buffer[(42, 8)].fg, RED);
+    assert_eq!(buffer[(42, 8)].fg, GREEN);
     assert_eq!(buffer[(42, 9)].fg, RED);
-    assert_eq!(buffer[(42, 10)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 10)].fg, RED);
     assert_eq!(buffer[(42, 11)].fg, SUBTEXT);
+    assert_eq!(buffer[(42, 12)].fg, SUBTEXT);
 }
 
 #[test]
@@ -3577,6 +3573,145 @@ fn a_commit_without_a_file_has_no_file_list() {
 
     assert_eq!(text_from(&buffer, 4, 42), "only a message");
     assert!((5..15).all(|y| text_from(&buffer, y, 42).is_empty()));
+}
+
+/// A banner of the 56 columns inside the frame of a panel in a terminal 100 columns wide.
+fn banner(left: &str, right: &str) -> String {
+    let filler = 56 - 2 - left.width() - right.width();
+
+    format!(" {left}{}{right}", " ".repeat(filler)).trim_end().to_string()
+}
+
+#[test]
+fn each_file_of_the_diff_opens_on_a_blank_line_then_a_full_width_banner_in_place_of_gits_lines() {
+    let buffer = panel_with(&[
+        "\0",
+        "",
+        "22\t15\ta.rs",
+        "0\t6\tb.rs",
+        "",
+        "---",
+        "diff --git a/a.rs b/a.rs",
+        "index 1..2 100644",
+        "--- a/a.rs",
+        "+++ b/a.rs",
+        "@@ -1 +1 @@",
+        "--- kept",
+        "+++ kept",
+        "diff --git a/b.rs b/b.rs",
+    ]);
+
+    assert_eq!(text_from(&buffer, 6, 42), "  b.rs  -6");
+    assert_eq!(text_from(&buffer, 7, 42), "");
+    assert_eq!(text_from(&buffer, 8, 42), banner("a.rs", "+22 -15"));
+    assert_eq!(text_from(&buffer, 9, 42), "@@ -1 +1 @@");
+    assert_eq!(text_from(&buffer, 10, 42), "--- kept");
+    assert_eq!(text_from(&buffer, 11, 42), "+++ kept");
+    assert_eq!(text_from(&buffer, 12, 42), "");
+    assert_eq!(text_from(&buffer, 13, 42), banner("b.rs", "-6"));
+    assert!((42..98).all(|x| buffer[(x, 8)].bg == SURFACE0));
+    assert_eq!(buffer[(98, 8)].bg, MANTLE);
+    assert_eq!(cell_at(&buffer, 8, "a.rs").fg, TEXT);
+    assert!(cell_at(&buffer, 8, "a.rs").modifier.contains(Modifier::BOLD));
+    assert_eq!(colour_of(&buffer, 8, "+"), GREEN);
+    assert_eq!(colour_of(&buffer, 8, "-"), RED);
+}
+
+#[test]
+fn a_banner_says_new_or_deleted_in_grey_binary_and_the_change_of_mode() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --git a/n b/n",
+        "new file mode 100644",
+        "index 0..1",
+        "diff --git a/d b/d",
+        "deleted file mode 100644",
+        "Binary files a/d and /dev/null differ",
+        "diff --git a/m b/m",
+        "old mode 100644",
+        "new mode 100755",
+        "diff --cc c",
+        "mode 100644,100644..100755",
+    ]);
+
+    assert_eq!(text_from(&buffer, 5, 42), " n new");
+    assert_eq!(text_from(&buffer, 7, 42), " d deleted");
+    assert_eq!(text_from(&buffer, 9, 42), " m mode 100644 → 100755");
+    assert_eq!(text_from(&buffer, 11, 42), " c mode 100644 → 100755");
+    assert_eq!(colour_of(&buffer, 5, "new"), OVERLAY_COLOR);
+    assert_eq!(colour_of(&buffer, 7, "deleted"), OVERLAY_COLOR);
+}
+
+#[test]
+fn a_banner_says_binary_for_counters_and_shows_both_names_of_a_rename() {
+    let buffer = panel_with(&[
+        "\0",
+        "",
+        "-\t-\tbin",
+        "1\t2\ta.txt => d/c.txt",
+        "",
+        "diff --git a/bin b/bin",
+        "Binary files a/bin and b/bin differ",
+        "diff --git a/a.txt b/d/c.txt",
+        "similarity index 90%",
+        "rename from a.txt",
+        "rename to d/c.txt",
+    ]);
+
+    assert_eq!(text_from(&buffer, 8, 42), banner("bin", "binary"));
+    assert_eq!(text_from(&buffer, 10, 42), banner("a.txt → d/c.txt", "+1 -2"));
+}
+
+#[test]
+fn a_banner_takes_the_counters_of_its_own_path_even_when_the_list_has_more_files() {
+    let buffer = panel_with(&["\0", "", "1\t0\ta", "2\t0\tb", "3\t0\tc", "", "diff --cc c"]);
+
+    assert_eq!(text_from(&buffer, 9, 42), banner("c", "+3"));
+}
+
+#[test]
+fn a_name_holding_an_arrow_keeps_its_counters_and_is_not_read_as_a_rename() {
+    let buffer = panel_with(&["\0", "", "1\t0\tx => y", "", "diff --git a/x => y b/x => y"]);
+
+    assert_eq!(text_from(&buffer, 5, 42), "  x => y  +1");
+    assert_eq!(text_from(&buffer, 7, 42), banner("x => y", "+1"));
+}
+
+#[test]
+fn a_path_too_long_for_a_banner_is_cut_at_its_start() {
+    let long = format!("{}/draw/tests.rs", "deep".repeat(20));
+    let header = format!("diff --git a/{long} b/{long}");
+    let counter = format!("22\t15\t{long}");
+
+    let buffer = panel_with(&["\0", "", &counter, "", &header]);
+
+    let expected = format!(" …{}  +22 -15", &long[long.len() - 44..]);
+    assert_eq!(text_from(&buffer, 7, 42), expected);
+}
+
+#[test]
+fn h_and_l_leave_the_banners_in_place_and_gits_hidden_lines_do_not_widen_the_scroll() {
+    let header = format!("diff --git a/{0} b/{0}", "n".repeat(80));
+    let index = format!("index {}", "0".repeat(80));
+    let code = format!("+{}", alphabet(59));
+    let lines = ["\0", &header, &index, "@@ -0,0 +1 @@", &code];
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("llllll")].concat());
+
+    assert!(text_from(&buffer, 5, 42).starts_with(" …nnn"));
+    assert_eq!(text_from(&buffer, 7, 42), alphabet(59)[3..]);
+}
+
+#[test]
+fn capital_g_reaches_the_last_line_of_a_diff_with_banners() {
+    let mut lines = vec!["\0", "", "1\t0\ta", "", "diff --git a/a b/a", "index 1..2", "@@ -0,0 +1 @@"];
+    lines.extend(["x"; 12]);
+    lines.push("last");
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
+
+    assert_eq!(text_from(&buffer, 4, 42), "x");
+    assert_eq!(text_from(&buffer, 14, 42), "last");
 }
 
 #[test]
