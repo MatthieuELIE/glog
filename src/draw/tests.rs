@@ -2928,6 +2928,45 @@ fn h_and_l_keep_the_background_on_the_whole_width() {
 }
 
 #[test]
+fn h_and_l_leave_the_numbers_and_the_signs_in_place() {
+    let code = alphabet(80);
+    let added = format!("+{code}");
+    let merged = format!(" +{code}");
+    let lines = [
+        "\0",
+        "diff --git a/f b/f",
+        "@@ -0,0 +1 @@",
+        &added,
+        "diff --cc g",
+        "@@@ -1 -1 +1 @@@",
+        &merged,
+    ];
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("l")].concat());
+
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", &code[4..55]));
+    assert_eq!(text_from(&buffer, 11, 42), format!("  1  +{}", &code[4..54]));
+}
+
+#[test]
+fn h_and_l_leave_the_lines_that_are_not_code_in_place() {
+    let words = alphabet(50);
+    let hunk = format!("@@ -1 +1 @@ {words}");
+    let remark = format!("\\ {words}");
+    let code = format!("+{}", alphabet(80));
+    let lines = [&words, "\0", "diff --git a/f b/f", &hunk, &code, &remark];
+    let inputs = [opened("j"), vec![show(&lines), show_failed(&words)], typed("llllll")].concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
+
+    assert_eq!(text_from(&buffer, 4, 42), words);
+    assert_eq!(text_from(&buffer, 7, 42), format!("  ⋯   {words}"));
+    assert_eq!(text_from(&buffer, 8, 42), format!("  1 +{}", &alphabet(80)[24..75]));
+    assert_eq!(text_from(&buffer, 9, 42), format!("    \\ {words}"));
+    assert_eq!(text_from(&buffer, 10, 42), words);
+}
+
+#[test]
 fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
 
@@ -3149,10 +3188,11 @@ fn a_zero_width_joiner_in_a_diff_line_keeps_a_composed_emoji_whole() {
 
 #[test]
 fn l_replaces_a_wide_character_cut_in_two_by_a_space() {
-    let line = format!("abc\u{5c71}\u{2026}{}", "x".repeat(70));
-    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&[&line])], typed("l")].concat());
+    let line = format!("+abc\u{5c71}\u{2026}{}", "x".repeat(70));
+    let lines = ["\0", "diff --git a/f b/f", "@@ -0,0 +1 @@", &line];
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("l")].concat());
 
-    assert_eq!(text_from(&buffer, 4, 42), format!(" \u{2026}{}", "x".repeat(54)));
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 + \u{2026}{}", "x".repeat(49)));
 }
 
 #[test]
@@ -3448,20 +3488,21 @@ fn alphabet(width: usize) -> String {
     (0..width).map(|column| char::from(b'a' + u8::try_from(column % 26).unwrap())).collect()
 }
 
+fn added_line(width: usize) -> Vec<Input> {
+    let code = format!("+{}", alphabet(width));
+
+    vec![show(&["\0", "diff --git a/f b/f", "@@ -0,0 +1 @@", &code])]
+}
+
 fn wide_panel(width: usize, keys: &str) -> Buffer {
-    draw_inputs(
-        &header_log(),
-        100,
-        16,
-        &[opened("j"), vec![show(&[&alphabet(width)])], typed(keys)].concat(),
-    )
+    draw_inputs(&header_log(), 100, 16, &[opened("j"), added_line(width), typed(keys)].concat())
 }
 
 #[test]
 fn l_with_the_panel_open_scrolls_the_diff_four_columns_and_keeps_the_header() {
     let buffer = wide_panel(70, "l");
 
-    assert_eq!(text_from(&buffer, 4, 42), alphabet(70)[4..60]);
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", &alphabet(70)[4..55]));
     assert_eq!(text_from(&buffer, 1, 42), "second subject");
     assert_eq!(buffer[(0, 1)].bg, SURFACE0);
 }
@@ -3470,33 +3511,48 @@ fn l_with_the_panel_open_scrolls_the_diff_four_columns_and_keeps_the_header() {
 fn l_stops_when_the_widest_line_ends_at_the_right_edge_of_the_panel() {
     let buffer = wide_panel(70, "llllll");
 
-    assert_eq!(text_from(&buffer, 4, 42), alphabet(70)[14..70]);
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", &alphabet(70)[19..70]));
 }
 
 #[test]
 fn h_scrolls_back_and_stops_at_the_first_column() {
     let buffer = wide_panel(70, "llhhhh");
 
-    assert_eq!(text_from(&buffer, 4, 42), alphabet(70)[..56]);
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", &alphabet(70)[..51]));
 }
 
 #[test]
 fn l_does_not_scroll_a_diff_narrower_than_the_panel() {
     let buffer = wide_panel(50, "l");
 
-    assert_eq!(text_from(&buffer, 4, 42), alphabet(50));
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", alphabet(50)));
+}
+
+#[test]
+fn only_the_lines_of_code_count_in_the_width_l_stops_at() {
+    let words = alphabet(200);
+    let hunk = format!("@@ -0,0 +1 @@ {words}");
+    let remark = format!("\\ {words}");
+    let code = format!("+{}", alphabet(60));
+    let lines = [&words, "\0", "diff --git a/f b/f", &hunk, &code, &remark];
+    let inputs = [opened("j"), vec![show(&lines), show_failed(&words)], typed("llllll")].concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
+
+    assert_eq!(text_from(&buffer, 8, 42), format!("  1 +{}", &alphabet(60)[9..]));
 }
 
 #[test]
 fn without_frame_the_diff_scrolls_to_the_last_row_inside_the_blank_one_and_to_the_full_width() {
-    let mut lines = numbered(20);
-    lines.push(alphabet(120));
+    let mut lines = vec!["\0".to_string(), "diff --git a/f b/f".to_string(), "@@ -0,0 +1,21 @@".to_string()];
+    lines.extend(numbered(20).iter().map(|line| format!("+{line}")));
+    lines.push(format!("+{}", alphabet(120)));
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     let inputs = [opened("j"), vec![show(&lines)], typed(&format!("G{}", "l".repeat(10)))].concat();
 
     let buffer = draw_inputs(&header_log(), 99, 16, &inputs);
 
-    assert_eq!(text_from(&buffer, 14, 0), alphabet(120)[21..120]);
+    assert_eq!(text_from(&buffer, 14, 0), format!(" 21 +{}", &alphabet(120)[26..120]));
     assert_eq!(text_from(&buffer, 15, 0), "");
 }
 
@@ -3652,13 +3708,14 @@ fn after_g_and_a_taller_terminal_the_panel_shows_a_full_page_and_j_keeps_the_dif
 
 #[test]
 fn after_a_wider_terminal_l_keeps_the_diff_where_it_is() {
-    let before = [opened("j"), vec![show(&[&alphabet(100)])], typed("llllll"), vec![Input::Resize(150, 16)]].concat();
+    let before = [opened("j"), added_line(100), typed("llllll"), vec![Input::Resize(150, 16)]].concat();
 
     let grown = draw_inputs(&header_log(), 100, 16, &before);
     let moved = draw_inputs(&header_log(), 100, 16, &[before, typed("l")].concat());
 
-    assert_eq!(text_from(&grown, 4, 62), alphabet(100)[14..100]);
-    assert_eq!(text_from(&moved, 4, 62), alphabet(100)[14..100]);
+    let expected = format!("  1 +{}", &alphabet(100)[19..100]);
+    assert_eq!(text_from(&grown, 7, 62), expected);
+    assert_eq!(text_from(&moved, 7, 62), expected);
 }
 
 #[test]
@@ -3942,7 +3999,7 @@ fn h_and_l_leave_the_banners_in_place_and_gits_hidden_lines_do_not_widen_the_scr
     let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("llllll")].concat());
 
     assert!(text_from(&buffer, 5, 42).starts_with(" …nnn"));
-    assert_eq!(text_from(&buffer, 7, 42), format!("  1 {}", &alphabet(59)[7..]));
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 +{}", &alphabet(59)[8..]));
 }
 
 #[test]
@@ -3959,14 +4016,14 @@ fn capital_g_reaches_the_last_line_of_a_diff_with_banners() {
 
 #[test]
 fn h_and_l_leave_the_file_list_in_place_and_capital_g_reaches_the_diff_under_it() {
-    let mut lines = vec!["\0", "", "1\t0\ta.rs", "", "diff --git a/a.rs b/a.rs"];
-    let wide = alphabet(70);
-    lines.extend(["x"; 12]);
+    let mut lines = vec!["\0", "", "1\t0\ta.rs", "", "diff --git a/a.rs b/a.rs", "@@ -1 +1 @@"];
+    let wide = format!(" {}", alphabet(70));
+    lines.extend([" x"; 11]);
     lines.push(&wide);
 
     let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("l")].concat());
     let bottom = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
 
     assert_eq!(text_from(&buffer, 5, 42), "  a.rs  +1");
-    assert_eq!(text_from(&bottom, 14, 42), format!("    {}", alphabet(52)));
+    assert_eq!(text_from(&bottom, 14, 42), format!(" 12  {}", alphabet(51)));
 }

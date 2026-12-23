@@ -50,9 +50,10 @@ fn a_merge_that_keeps_the_mode_of_its_first_parent_says_no_change_of_mode() {
 fn panel_of(count: usize, width: usize) -> Panel {
     let lines = (0..count)
         .map(|_| Line {
-            kind: Kind::Message,
+            kind: Kind::Context,
             text: "x".repeat(width),
             number: None,
+            signs: 1,
         })
         .collect();
 
@@ -70,9 +71,9 @@ fn fit_panel_pulls_the_scroll_back_when_the_panel_grew_taller() {
 #[test]
 fn fit_panel_pulls_the_sideways_offset_back_when_the_panel_grew_wider() {
     let right = scroll_sideways(panel_of(3, 50), true, 100, 20);
-    assert_eq!(right.sideways, 30);
+    assert_eq!(right.sideways, 34);
 
-    assert_eq!(fit_panel(right, 10, 45).sideways, 5);
+    assert_eq!(fit_panel(right, 10, 45).sideways, 9);
 }
 
 #[test]

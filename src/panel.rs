@@ -63,6 +63,8 @@ pub struct Line {
     pub text: String,
     /// The number of the line in the file, the old one of a removed line.
     pub number: Option<usize>,
+    /// The number of sign columns at the start of a line of code, zero on any other line.
+    pub signs: usize,
 }
 
 /// The Detail panel opened over the list.
@@ -83,7 +85,7 @@ pub struct Panel {
     section: Section,
     /// The number of rows under the header scrolled out of the top of the panel.
     pub scroll: usize,
-    /// The number of columns of the diff scrolled out of the left of the panel.
+    /// The number of columns of the code scrolled out of its left.
     pub sideways: usize,
     /// The current hunk, when inside one.
     hunk: Option<Hunk>,
@@ -113,6 +115,7 @@ fn last_sideways(panel: &Panel, panel_width: usize) -> usize {
     let widest = panel
         .lines
         .iter()
+        .filter(|line| line.signs > 0)
         .map(|line| gutter_width(line.kind, panel.largest_number) + line.text.width())
         .max()
         .unwrap_or(0);
@@ -133,7 +136,7 @@ pub fn fit_panel(panel: Panel, diff_height: usize, panel_width: usize) -> Panel 
     }
 }
 
-/// Scrolls the diff `step` columns right or left, never past the first column or the one that puts the widest line's end at the panel's right edge.
+/// Scrolls the code `step` columns right or left, never past the first column or the one that puts the widest line of code's end at the panel's right edge.
 pub fn scroll_sideways(panel: Panel, right: bool, step: usize, panel_width: usize) -> Panel {
     if right {
         return Panel {
@@ -197,15 +200,25 @@ fn changed_kind(prefix: &str) -> Kind {
     Kind::Context
 }
 
-fn append(panel: Panel, kind: Kind, text: &str, number: Option<usize>) -> Panel {
+fn append(panel: Panel, kind: Kind, text: &str, number: Option<usize>, signs: usize) -> Panel {
     let mut lines = panel.lines;
     lines.push(Line {
         kind,
         text: expand_tabs(text),
         number,
+        signs,
     });
 
     Panel { lines, ..panel }
+}
+
+/// Appends a line that has no number and no signs.
+fn append_plain(panel: Panel, kind: Kind, text: &str) -> Panel {
+    append(panel, kind, text, None, 0)
+}
+
+fn append_message(panel: Panel, text: &str) -> Panel {
+    append_plain(panel, Kind::Message, text)
 }
 
 fn push_hunk(panel: Panel, header: &str) -> Panel {
@@ -213,33 +226,33 @@ fn push_hunk(panel: Panel, header: &str) -> Panel {
 
     Panel {
         hunk: Some(hunk),
-        ..append(panel, Kind::Hunk, function, None)
+        ..append_plain(panel, Kind::Hunk, function)
     }
 }
 
 fn push_code(panel: Panel, text: &str) -> Panel {
     let Some(hunk) = panel.hunk else {
-        return append(panel, Kind::Context, text, None);
+        return append_plain(panel, Kind::Context, text);
     };
     let kind = changed_kind(&text.chars().take(hunk.columns).collect::<String>());
-    let (hunk, number) = number_line(hunk, kind, text);
+    let (hunk, signs, number) = number_line(hunk, kind, text);
 
     Panel {
         hunk: Some(hunk),
         largest_number: panel.largest_number.max(number.unwrap_or_default()),
-        ..append(panel, kind, text, number)
+        ..append(panel, kind, text, number, signs)
     }
 }
 
 /// The message ends at the NUL byte the reader asks git to write after it.
 fn push_message(panel: Panel, text: &str) -> Panel {
     let Some((last, _)) = text.split_once('\0') else {
-        return append(panel, Kind::Message, text, None);
+        return append_message(panel, text);
     };
 
     let panel = match last {
         "" => panel,
-        _ => append(panel, Kind::Message, last, None),
+        _ => append_message(panel, last),
     };
 
     Panel {
@@ -264,7 +277,7 @@ fn push_banner(panel: Panel, header: &str) -> Panel {
         ..panel
     };
 
-    append(opened, kind, "", None)
+    append_plain(opened, kind, "")
 }
 
 /// Keeps git's technical line out of the lines, adding what it says to the banner it follows.
@@ -383,6 +396,7 @@ pub fn receive(panel: Panel, event: Shown) -> Panel {
                 kind: Kind::Failure,
                 text: expand_tabs(text),
                 number: None,
+                signs: 0,
             }));
 
             Panel { lines, ..panel }

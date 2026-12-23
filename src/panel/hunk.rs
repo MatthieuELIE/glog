@@ -55,15 +55,22 @@ fn take_both(hunk: Hunk) -> (Hunk, Option<usize>) {
     take_new(hunk)
 }
 
-/// The number of a line of the hunk, and the hunk past it.
-pub fn number_line(hunk: Hunk, kind: Kind, text: &str) -> (Hunk, Option<usize>) {
-    if !is_code(text) {
-        return (hunk, None);
-    }
-
+fn take_number(hunk: Hunk, kind: Kind) -> (Hunk, Option<usize>) {
     match kind {
         Kind::Remove => take_old(hunk),
         Kind::Add => take_new(hunk),
         _ => take_both(hunk),
     }
+}
+
+/// The sign columns and the number of a line of the hunk, zero and none when it is not a line of the file, and the hunk past it.
+pub fn number_line(hunk: Hunk, kind: Kind, text: &str) -> (Hunk, usize, Option<usize>) {
+    if !is_code(text) {
+        return (hunk, 0, None);
+    }
+
+    let signs = hunk.columns;
+    let (hunk, number) = take_number(hunk, kind);
+
+    (hunk, signs, number)
 }
