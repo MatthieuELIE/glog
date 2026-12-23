@@ -8,6 +8,7 @@ use crate::{
     panel::{Panel, Shown, fit_panel, receive, scroll, scroll_sideways},
     search::{Search, complete, next_after, previous_before, scan},
     slide::{self, Slide, start},
+    text::wrap_in_two,
 };
 
 const SIDEWAYS_STEP: usize = 4;
@@ -95,6 +96,13 @@ pub fn fit(view: View, len: usize, height: usize, max_offset: usize) -> View {
     }
 }
 
+/// The rows of the diff under the header of the commit the panel shows.
+fn diff_rows(panel: &Panel, history: &History, terminal_width: usize, terminal_height: usize) -> usize {
+    let subject_rows = wrap_in_two(history.subject(panel.row), panel_columns(terminal_width)).len();
+
+    panel_diff_rows(terminal_height, subject_rows)
+}
+
 pub fn fit_session(session: Session, history: &History, terminal_width: usize, terminal_height: usize) -> Session {
     let view = fit(
         session.view,
@@ -102,9 +110,11 @@ pub fn fit_session(session: Session, history: &History, terminal_width: usize, t
         list_height(terminal_height),
         max_offset(history.max_lanes(), terminal_width),
     );
-    let panel = session
-        .panel
-        .map(|panel| Box::new(fit_panel(*panel, panel_diff_rows(terminal_height), panel_columns(terminal_width))));
+    let panel = session.panel.map(|panel| {
+        let rows = diff_rows(&panel, history, terminal_width, terminal_height);
+
+        Box::new(fit_panel(*panel, rows, panel_columns(terminal_width)))
+    });
 
     Session { view, panel, ..session }
 }
@@ -324,8 +334,8 @@ fn half_page(rows: usize) -> usize {
     (rows / 2).max(1)
 }
 
-fn scroll_panel(panel: Panel, character: char, control: bool, terminal_width: usize, terminal_height: usize) -> Panel {
-    let rows = panel_diff_rows(terminal_height);
+fn scroll_panel(panel: Panel, character: char, control: bool, history: &History, terminal_width: usize, terminal_height: usize) -> Panel {
+    let rows = diff_rows(&panel, history, terminal_width, terminal_height);
 
     match (character, control) {
         ('j' | 'k', false) => scroll(panel, character == 'j', 1, rows),
@@ -382,7 +392,7 @@ fn press_character(
     if scrolls_panel(character, control)
         && let Some(panel) = session.panel.take()
     {
-        let panel = Box::new(scroll_panel(*panel, character, control, terminal_width, terminal_height));
+        let panel = Box::new(scroll_panel(*panel, character, control, history, terminal_width, terminal_height));
 
         return stay(Session {
             panel: Some(panel),

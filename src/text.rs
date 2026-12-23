@@ -3,23 +3,51 @@ use unicode_width::UnicodeWidthStr;
 pub const ELLIPSIS: char = '…';
 pub const STATUS_SEPARATOR: &str = "  ";
 
+/// The longest start of `text` that fits in `width` columns.
+fn fitting(text: &str, width: usize) -> &str {
+    let end = text
+        .char_indices()
+        .map(|(index, character)| index + character.len_utf8())
+        .take_while(|&end| text[..end].width() <= width)
+        .last()
+        .unwrap_or(0);
+
+    &text[..end]
+}
+
 pub fn truncate(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
     }
 
-    let mut kept = String::new();
-    for character in text.chars() {
-        kept.push(character);
-        if kept.width() >= width {
-            kept.pop();
-            break;
-        }
+    if width == 0 {
+        return String::new();
     }
 
-    if width > 0 {
-        kept.push(ELLIPSIS);
+    format!("{}{ELLIPSIS}", fitting(text, width - 1))
+}
+
+/// Cuts `text` after the last word that fits in `width` columns, or inside a word wider than that, into that line and the rest.
+fn split_line(text: &str, width: usize) -> (&str, &str) {
+    let fit = fitting(text, width);
+    if let Some(rest) = text[fit.len()..].strip_prefix(' ') {
+        return (fit, rest.trim_start_matches(' '));
     }
 
-    kept
+    let Some((first, _)) = fit.rsplit_once(' ') else {
+        return (fit, &text[fit.len()..]);
+    };
+
+    (first, &text[first.len() + 1..])
+}
+
+/// `text` on one line of `width` columns, or on two, the second one cut with an ellipsis.
+pub fn wrap_in_two(text: &str, width: usize) -> Vec<String> {
+    if text.width() <= width {
+        return vec![text.to_string()];
+    }
+
+    let (first, rest) = split_line(text, width);
+
+    vec![first.to_string(), truncate(rest, width)]
 }
