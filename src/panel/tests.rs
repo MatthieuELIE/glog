@@ -8,29 +8,29 @@ fn kinds_of(lines: &[&str]) -> Vec<Kind> {
 }
 
 #[test]
-fn a_message_line_starting_like_a_diff_line_keeps_the_context_colour() {
-    let kinds = kinds_of(&["    @@ quoted", "- a bullet", "diff wrapped prose", "diff -u not a header"]);
+fn a_message_line_starting_like_a_diff_line_stays_message() {
+    let kinds = kinds_of(&["    @@ quoted", "- a bullet", "diff wrapped prose", "diff --git a/f b/f"]);
 
-    assert_eq!(kinds, vec![Kind::Context; 4]);
+    assert_eq!(kinds, vec![Kind::Message; 4]);
 }
 
 #[test]
 fn a_simple_diff_after_the_message_keeps_its_colours() {
-    let kinds = kinds_of(&["@@ quoted", "diff --git a/f b/f", "@@ -1 +1 @@", "-old", "+new", " same"]);
+    let kinds = kinds_of(&["@@ quoted", "\0", "diff --git a/f b/f", "@@ -1 +1 @@", "-old", "+new", " same"]);
 
-    assert_eq!(kinds, vec![Kind::Context, Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Context]);
+    assert_eq!(kinds, vec![Kind::Message, Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Context]);
 }
 
 #[test]
 fn a_combined_diff_keeps_its_colours() {
-    let kinds = kinds_of(&["diff --cc f", "@@@ -1 -1 +1 @@@", "- old", " +new", "++both", "  same"]);
+    let kinds = kinds_of(&["\0", "diff --cc f", "@@@ -1 -1 +1 @@@", "- old", " +new", "++both", "  same"]);
 
     assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove, Kind::Add, Kind::Add, Kind::Context]);
 }
 
 #[test]
 fn a_combined_diff_marked_combined_keeps_its_colours() {
-    let kinds = kinds_of(&["diff --combined f", "@@@ -1 -1 +1 @@@", "--x"]);
+    let kinds = kinds_of(&["\0", "diff --combined f", "@@@ -1 -1 +1 @@@", "--x"]);
 
     assert_eq!(kinds, vec![Kind::File, Kind::Hunk, Kind::Remove]);
 }
@@ -84,4 +84,33 @@ fn fit_panel_shows_the_whole_diff_from_its_first_line_when_it_fits() {
     let fitted = fit_panel(panel, 10, 20);
 
     assert_eq!((fitted.scroll, fitted.sideways), (0, 0));
+}
+
+fn renames_of(numstat_paths: &[&str]) -> Vec<(Option<String>, String)> {
+    let mut lines = vec!["\0".to_string()];
+    lines.extend(numstat_paths.iter().map(|path| format!("0\t0\t{path}")));
+
+    receive(Panel::new(0), Shown::Lines(lines))
+        .files
+        .into_iter()
+        .map(|file| (file.old_path, file.path))
+        .collect()
+}
+
+fn renamed(old: &str, new: &str) -> (Option<String>, String) {
+    (Some(old.to_string()), new.to_string())
+}
+
+#[test]
+fn a_rename_inside_a_directory_named_with_braces_keeps_them() {
+    let renames = renames_of(&["{{name}}/{a.py => b.py}", "{{a} => {b}}/f.py"]);
+
+    assert_eq!(renames, vec![renamed("{{name}}/a.py", "{{name}}/b.py"), renamed("{a}/f.py", "{b}/f.py")]);
+}
+
+#[test]
+fn a_rename_between_names_starting_and_ending_with_braces_keeps_them() {
+    let renames = renames_of(&["x/{{a}.rs => {b}.rs}", "{a} => {b}"]);
+
+    assert_eq!(renames, vec![renamed("x/{a}.rs", "x/{b}.rs"), renamed("{a}", "{b}")]);
 }

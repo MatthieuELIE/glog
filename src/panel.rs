@@ -2,6 +2,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::visible::reveal;
 
+mod numstat;
+pub use numstat::FileCount;
+use numstat::parse_numstat;
+
 const TAB_STOP: usize = 4;
 
 #[derive(Clone, Debug)]
@@ -11,9 +15,27 @@ pub enum Shown {
     Failed(String),
 }
 
-/// What a line of the diff is, which decides its colour.
+/// The part of the output of `git show` the next line belongs to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Section {
+    Message,
+    Files,
+    Patch,
+}
+
+/// One row of the panel under its header.
+#[derive(Debug, PartialEq)]
+pub enum Row<'a> {
+    Text(&'a Line),
+    Blank,
+    Total(&'a [FileCount]),
+    File(&'a FileCount),
+}
+
+/// What a line of the message or of the diff is, which decides its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
+    Message,
     Add,
     Remove,
     Hunk,
@@ -33,16 +55,19 @@ pub struct Line {
 pub struct Panel {
     /// The row of the commit the panel shows.
     pub row: usize,
-    /// The lines of `git show` received so far, or the message of its failure.
+    /// The lines of the message then of the diff received so far, or the message of the failure of `git show`.
     pub lines: Vec<Line>,
-    /// The number of lines of the diff scrolled out of the top of the panel.
+    /// The files of the commit with their counters, in git's order.
+    pub files: Vec<FileCount>,
+    /// The number of lines of `lines` that belong to the message, which the file list goes under.
+    message_len: usize,
+    section: Section,
+    /// The number of rows under the header scrolled out of the top of the panel.
     pub scroll: usize,
     /// The number of columns of the diff scrolled out of the left of the panel.
     pub sideways: usize,
     /// The number of prefix columns of the lines of the current hunk, when inside one.
     hunk_columns: Option<usize>,
-    /// Whether a file header of the diff was received, after which `@@` opens a hunk.
-    in_patch: bool,
 }
 
 impl Panel {
@@ -50,10 +75,12 @@ impl Panel {
         Self {
             row,
             lines: Vec::new(),
+            files: Vec::new(),
+            message_len: 0,
+            section: Section::Message,
             scroll: 0,
             sideways: 0,
             hunk_columns: None,
-            in_patch: false,
         }
     }
 }
@@ -65,7 +92,7 @@ fn last_sideways(panel: &Panel, panel_width: usize) -> usize {
 }
 
 fn last_scroll(panel: &Panel, diff_height: usize) -> usize {
-    panel.lines.len().saturating_sub(diff_height)
+    rows(panel).count().saturating_sub(diff_height)
 }
 
 /// Brings the scroll and the sideways offset back inside the bounds the panel's size allows, after the terminal grew.
@@ -143,12 +170,12 @@ fn is_file_header(text: &str) -> bool {
         .any(|prefix| text.starts_with(prefix))
 }
 
-fn classify(text: &str, in_patch: bool, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
+fn classify(text: &str, hunk_columns: Option<usize>) -> (Kind, Option<usize>) {
     if is_file_header(text) {
         return (Kind::File, None);
     }
 
-    if in_patch && text.starts_with("@@") {
+    if text.starts_with("@@") {
         return (Kind::Hunk, Some(text.chars().take_while(|&character| character == '@').count() - 1));
     }
 
@@ -159,21 +186,84 @@ fn classify(text: &str, in_patch: bool, hunk_columns: Option<usize>) -> (Kind, O
     (changed_kind(&text.chars().take(columns).collect::<String>()), hunk_columns)
 }
 
-fn push_line(panel: Panel, text: &str) -> Panel {
-    let (kind, hunk_columns) = classify(text, panel.in_patch, panel.hunk_columns);
-    let in_patch = panel.in_patch || kind == Kind::File;
+fn append(panel: Panel, kind: Kind, text: &str) -> Panel {
     let mut lines = panel.lines;
     lines.push(Line {
         kind,
         text: expand_tabs(text),
     });
 
+    Panel { lines, ..panel }
+}
+
+/// The message ends at the NUL byte the reader asks git to write after it.
+fn push_message(panel: Panel, text: &str) -> Panel {
+    let Some((last, _)) = text.split_once('\0') else {
+        return append(panel, Kind::Message, text);
+    };
+
+    let panel = match last {
+        "" => panel,
+        _ => append(panel, Kind::Message, last),
+    };
+
     Panel {
-        lines,
-        in_patch,
-        hunk_columns,
+        message_len: panel.lines.len(),
+        section: Section::Files,
         ..panel
     }
+}
+
+fn push_patch(panel: Panel, text: &str) -> Panel {
+    let (kind, hunk_columns) = classify(text, panel.hunk_columns);
+
+    Panel {
+        hunk_columns,
+        section: Section::Patch,
+        ..append(panel, kind, text)
+    }
+}
+
+fn push_file(panel: Panel, text: &str) -> Panel {
+    if text.is_empty() {
+        return panel;
+    }
+
+    let Some(file) = parse_numstat(text) else {
+        return push_patch(panel, text);
+    };
+    let mut files = panel.files;
+    files.push(file);
+
+    Panel { files, ..panel }
+}
+
+fn push_line(panel: Panel, text: &str) -> Panel {
+    match panel.section {
+        Section::Message => push_message(panel, text),
+        Section::Files => push_file(panel, text),
+        Section::Patch => push_patch(panel, text),
+    }
+}
+
+/// The rows under the header from the first one: the message, the file list, then the diff.
+pub fn rows(panel: &Panel) -> impl Iterator<Item = Row<'_>> {
+    let (message, patch) = panel.lines.split_at(panel.message_len);
+
+    message
+        .iter()
+        .map(Row::Text)
+        .chain(list_rows(&panel.files, !message.is_empty()))
+        .chain(patch.iter().map(Row::Text))
+}
+
+fn list_rows(files: &[FileCount], under_message: bool) -> impl Iterator<Item = Row<'_>> {
+    let listed = !files.is_empty();
+    let gap = (listed && under_message).then_some(Row::Blank);
+    let total = listed.then_some(Row::Total(files));
+    let end = listed.then_some(Row::Blank);
+
+    gap.into_iter().chain(total).chain(files.iter().map(Row::File)).chain(end)
 }
 
 /// Adds what the reader of `git show` sent to the panel.

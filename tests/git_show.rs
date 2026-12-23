@@ -1,7 +1,10 @@
 mod common;
 
 use common::TempDir;
-use glog::{panel::Shown, read::start_show};
+use glog::{
+    panel::{FileCount, Kind, Panel, Shown, receive},
+    read::start_show,
+};
 use std::{
     fs,
     path::Path,
@@ -45,11 +48,92 @@ fn reads_the_body_then_the_files_with_their_counters_then_the_patch_of_a_real_co
 
     let lines = shown_lines(&events);
     let position = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap();
-    assert!(position("body text") < position("f.txt | 2 ++"));
-    assert!(position("f.txt | 2 ++") < position("diff --git a/f.txt b/f.txt"));
+    assert!(position("body text") < position("\0"));
+    assert!(position("\0") < position("2\t0\tf.txt"));
+    assert!(position("2\t0\tf.txt") < position("diff --git a/f.txt b/f.txt"));
     assert!(position("diff --git a/f.txt b/f.txt") < position("+one"));
     assert!(matches!(events.last(), Some(Shown::Done)));
     assert!(!lines.iter().any(|line| line.contains("subject")));
+}
+
+fn panel_of_head(dir: &TempDir) -> Panel {
+    shown(dir.path(), &head_hash(dir)).into_iter().fold(Panel::new(0), receive)
+}
+
+fn counted(path: &str, counts: Option<(usize, usize)>) -> FileCount {
+    FileCount {
+        path: path.to_string(),
+        old_path: None,
+        counts,
+    }
+}
+
+fn message_of(panel: &Panel) -> Vec<&str> {
+    panel
+        .lines
+        .iter()
+        .take_while(|line| line.kind == Kind::Message)
+        .map(|line| line.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_message_line_that_looks_like_a_file_counter_stays_message() {
+    let dir = repository_with_file(b"one\n");
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "subject", "-m", "1\t2\tfake"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!(message_of(&panel), vec!["1   2   fake"]);
+    assert_eq!(panel.files, Vec::new());
+}
+
+#[test]
+fn reads_an_accented_name_as_it_is() {
+    let dir = repository_with_file(b"one\n");
+    fs::write(dir.path().join("né w.txt"), b"one\ntwo\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "accent"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!(panel.files, vec![counted("né w.txt", Some((2, 0)))]);
+}
+
+#[test]
+fn reads_a_binary_file_without_counters_and_a_rename_with_both_names() {
+    let dir = repository_with_file(b"one\ntwo\nthree\n");
+    fs::create_dir(dir.path().join("d")).unwrap();
+    fs::write(dir.path().join("d/old.txt"), b"a\nb\nc\n").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "before"]);
+    dir.git(&["mv", "f.txt", "g.txt"]);
+    fs::create_dir(dir.path().join("d/sub")).unwrap();
+    dir.git(&["mv", "d/old.txt", "d/sub/old.txt"]);
+    fs::write(dir.path().join("bin"), b"a\0b").unwrap();
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "after"]);
+
+    let panel = panel_of_head(&dir);
+
+    let renamed = |old: &str, new: &str| FileCount {
+        old_path: Some(old.to_string()),
+        ..counted(new, Some((0, 0)))
+    };
+    assert_eq!(
+        panel.files,
+        vec![counted("bin", None), renamed("d/old.txt", "d/sub/old.txt"), renamed("f.txt", "g.txt")]
+    );
+}
+
+#[test]
+fn a_commit_without_a_file_has_no_file() {
+    let dir = repository_with_file(b"one\n");
+    dir.git(&["commit", "-q", "--allow-empty", "-m", "nothing"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert_eq!((panel.files, panel.lines), (Vec::new(), Vec::new()));
 }
 
 #[test]

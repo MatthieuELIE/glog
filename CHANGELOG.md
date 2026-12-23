@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The detail panel opens in a thin rounded frame that sets it apart from the list. Under 100 columns, where it covers the whole list, it has a blank row at the top and at the bottom instead.
 - The header of the detail panel starts with the commit subject in bold, on two lines at most before it ends with `…`, followed by one `author · date · hash` line with the short date of the list and a blank line. The hash is shown in full when the line has the room, and cut to 7 characters otherwise.
+- The file list of the detail panel opens with the number of files and the total of their counters, then gives each file its added lines in green and its removed lines in red, aligned, without the zero counters. A binary file shows `binary`, a rename both its names, a path too long for the panel is cut at its start, and an accented name reads as it is. The commit message above the list takes the main text colour.
 
 ## [0.2.0] - 2026-12-23
 
