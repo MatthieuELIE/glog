@@ -33,11 +33,23 @@ fn gutter(line: &panel::Line, largest: usize) -> String {
     format!("{:<width$}", format!("{label:>numbers$}"))
 }
 
-/// A line of the message or of the diff across `columns`, its gutter staying put when the text slides sideways.
+/// The text of the line once `sideways` columns of its code are slid out: its signs stay, and so does a line that is not code.
+fn slid(line: &panel::Line, sideways: usize) -> String {
+    if line.signs == 0 {
+        return line.text.clone();
+    }
+
+    let end = line.text.char_indices().nth(line.signs).map_or(line.text.len(), |(index, _)| index);
+    let (signs, code) = line.text.split_at(end);
+
+    format!("{signs}{}", from_column(code, sideways))
+}
+
+/// A line of the message or of the diff across `columns`, only its code sliding sideways.
 pub(super) fn text_line(line: &panel::Line, panel: &Panel, columns: usize) -> Line<'static> {
     let gutter = gutter(line, panel.largest_number);
     let room = columns.saturating_sub(gutter_width(line.kind, panel.largest_number));
-    let text = filling(&from_column(&line.text, panel.sideways), room);
+    let text = filling(&slid(line, panel.sideways), room);
     let style = diff_style(line.kind);
 
     Line::from(vec![
