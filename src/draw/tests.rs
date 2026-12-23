@@ -2843,9 +2843,9 @@ fn panel_with(lines: &[&str]) -> Buffer {
 fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
     let buffer = panel_with(&[
         "body text",
+        "\0",
         "",
-        "---",
-        " f.txt | 1 +",
+        "1\t0\tf.txt",
         "",
         "diff --git a/f.txt b/f.txt",
         "@@ -0,0 +1 @@",
@@ -2855,15 +2855,20 @@ fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
     assert_eq!(text_from(&buffer, 1, 42), "second subject");
     assert_eq!(text_from(&buffer, 3, 42), "");
     assert_eq!(text_from(&buffer, 4, 42), "body text");
-    assert_eq!(text_from(&buffer, 6, 42), "---");
-    assert_eq!(text_from(&buffer, 7, 42), " f.txt | 1 +");
+    assert_eq!(text_from(&buffer, 5, 42), "");
+    assert_eq!(text_from(&buffer, 6, 42), "1 file  +1");
+    assert_eq!(text_from(&buffer, 7, 42), "  f.txt  +1");
+    assert_eq!(text_from(&buffer, 8, 42), "");
     assert_eq!(text_from(&buffer, 9, 42), "diff --git a/f.txt b/f.txt");
     assert_eq!(text_from(&buffer, 11, 42), "+one");
+    assert_eq!(buffer[(42, 4)].fg, TEXT);
+    assert_eq!(buffer[(42, 4)].bg, MANTLE);
 }
 
 #[test]
 fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context_subtext_on_the_panel_background() {
     let buffer = panel_with(&[
+        "\0",
         "diff --git a/f b/f",
         "index 1..2 100644",
         "--- a/f",
@@ -2890,7 +2895,7 @@ fn added_lines_are_green_removed_red_hunks_blue_file_names_bold_text_and_context
 
 #[test]
 fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
-    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
+    let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
 
     assert_eq!(buffer[(42, 6)].fg, SUBTEXT);
     assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
@@ -2898,7 +2903,7 @@ fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
 
 #[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
-    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
+    let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
     assert_eq!(buffer[(42, 6)].fg, RED);
     assert_eq!(buffer[(42, 7)].fg, GREEN);
@@ -2906,7 +2911,7 @@ fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
 
 #[test]
 fn a_second_file_header_is_bold_text_and_its_own_header_lines_are_context() {
-    let buffer = panel_with(&["diff --git a/f b/f", "@@ -1 +1 @@", "+x", "diff --git a/g b/g", "--- a/g"]);
+    let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "+x", "diff --git a/g b/g", "--- a/g"]);
 
     assert_eq!(buffer[(42, 7)].fg, TEXT);
     assert!(buffer[(42, 7)].modifier.contains(Modifier::BOLD));
@@ -2916,6 +2921,7 @@ fn a_second_file_header_is_bold_text_and_its_own_header_lines_are_context() {
 #[test]
 fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
     let buffer = panel_with(&[
+        "\0",
         "diff --cc f",
         "@@@ -1,1 -1,1 +1,1 @@@",
         " +added by one",
@@ -3499,4 +3505,90 @@ fn the_diff_rows_are_the_terminal_height_less_the_status_line_the_two_panel_edge
     assert_eq!(panel_diff_rows(20, 1), 14);
     assert_eq!(panel_diff_rows(20, 2), 13);
     assert_eq!(panel_diff_rows(3, 1), 0);
+}
+
+fn colour_of(buffer: &Buffer, y: u16, text: &str) -> Color {
+    cell_at(buffer, y, text).fg
+}
+
+#[test]
+fn the_file_list_shows_the_added_lines_of_each_file_in_green_and_the_removed_ones_in_red_without_zero_counters() {
+    let buffer = panel_with(&["\0", "", "22\t15\tsrc/draw.rs", "8\t0\ta.rs", "0\t6\tb.rs", "0\t0\tc.rs"]);
+
+    assert_eq!(text_from(&buffer, 5, 42), "  src/draw.rs  +22 -15");
+    assert_eq!(text_from(&buffer, 6, 42), "  a.rs         +8");
+    assert_eq!(text_from(&buffer, 7, 42), "  b.rs         -6");
+    assert_eq!(text_from(&buffer, 8, 42), "  c.rs");
+    assert_eq!(colour_of(&buffer, 5, "+"), GREEN);
+    assert_eq!(colour_of(&buffer, 5, "-"), RED);
+}
+
+#[test]
+fn the_file_list_opens_with_the_number_of_files_and_the_totals() {
+    let two = panel_with(&["\0", "", "22\t15\ta.rs", "35\t30\tb.rs"]);
+    let one = panel_with(&["\0", "", "0\t4\ta.rs"]);
+
+    assert_eq!(text_from(&two, 4, 42), "2 files  +57 -45");
+    assert_eq!(text_from(&one, 4, 42), "1 file  -4");
+    assert_eq!(colour_of(&two, 4, "+"), GREEN);
+    assert_eq!(colour_of(&two, 4, "-"), RED);
+}
+
+#[test]
+fn the_file_list_says_binary_for_a_binary_file_and_shows_both_names_of_a_rename() {
+    let buffer = panel_with(&[
+        "\0",
+        "",
+        "-\t-\tbin",
+        "1\t2\ta.txt => d/c.txt",
+        "0\t0\ts/{ => d}/e",
+        "3\t0\ts/{f.rs => g.rs}",
+    ]);
+
+    assert_eq!(text_from(&buffer, 4, 42), "4 files  +4 -2");
+    assert_eq!(text_from(&buffer, 5, 42), "  bin              binary");
+    assert_eq!(text_from(&buffer, 6, 42), "  a.txt → d/c.txt  +1 -2");
+    assert_eq!(text_from(&buffer, 7, 42), "  s/e → s/d/e");
+    assert_eq!(text_from(&buffer, 8, 42), "  s/f.rs → s/g.rs  +3");
+}
+
+#[test]
+fn a_path_too_long_for_the_list_is_cut_at_its_start_and_the_counters_stay_in_their_column() {
+    let long = format!("{}/draw/tests.rs", "deep".repeat(20));
+    let lines = ["\0", "", &format!("22\t15\t{long}"), "1\t0\ta.rs"];
+
+    let buffer = panel_with(&lines);
+
+    assert_eq!(text_from(&buffer, 5, 42), format!("  …{}  +22 -15", &long[long.len() - 44..]));
+    assert!(text_from(&buffer, 5, 42).contains("/draw/tests.rs"));
+    assert_eq!(column_of(&buffer, 5, "+22"), column_of(&buffer, 6, "+1"));
+}
+
+#[test]
+fn a_bidirectional_character_in_a_listed_path_is_drawn_as_its_code_point() {
+    let buffer = panel_with(&["\0", "", "1\t0\ta\u{202e}b"]);
+
+    assert_eq!(text_from(&buffer, 5, 42), "  a<U+202E>b  +1");
+}
+
+#[test]
+fn a_commit_without_a_file_has_no_file_list() {
+    let buffer = panel_with(&["only a message", "\0"]);
+
+    assert_eq!(text_from(&buffer, 4, 42), "only a message");
+    assert!((5..15).all(|y| text_from(&buffer, y, 42).is_empty()));
+}
+
+#[test]
+fn h_and_l_leave_the_file_list_in_place_and_capital_g_reaches_the_diff_under_it() {
+    let mut lines = vec!["\0", "", "1\t0\ta.rs", "", "diff --git a/a.rs b/a.rs"];
+    let wide = alphabet(70);
+    lines.extend(["x"; 12]);
+    lines.push(&wide);
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("l")].concat());
+    let bottom = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
+
+    assert_eq!(text_from(&buffer, 5, 42), "  a.rs  +1");
+    assert_eq!(text_from(&bottom, 14, 42), alphabet(56));
 }

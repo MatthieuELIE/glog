@@ -27,6 +27,32 @@ pub fn truncate(text: &str, width: usize) -> String {
     format!("{}{ELLIPSIS}", fitting(text, width - 1))
 }
 
+/// The longest end of `text` that fits in `width` columns.
+fn fitting_end(text: &str, width: usize) -> &str {
+    let start = text
+        .char_indices()
+        .rev()
+        .map(|(index, _)| index)
+        .take_while(|&start| text[start..].width() <= width)
+        .last()
+        .unwrap_or(text.len());
+
+    &text[start..]
+}
+
+/// `text` within `width` columns, cut at its start with an ellipsis, which keeps the name of a path.
+pub fn truncate_start(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+
+    if width == 0 {
+        return String::new();
+    }
+
+    format!("{ELLIPSIS}{}", fitting_end(text, width - 1))
+}
+
 /// Cuts `text` after the last word that fits in `width` columns, or inside a word wider than that, into that line and the rest.
 fn split_line(text: &str, width: usize) -> (&str, &str) {
     let fit = fitting(text, width);

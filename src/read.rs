@@ -380,13 +380,15 @@ pub fn start_show(dir: &Path, hash: &str) -> Result<Reader<Shown>, String> {
     let spawned = spawn_git(
         dir,
         &[
+            "-c",
+            "core.quotePath=false",
             "show",
             "--no-show-signature",
             "--no-textconv",
             "--no-color",
-            "--stat",
+            "--numstat",
             "--patch",
-            "--format=%b",
+            "--format=%b%x00",
             hash,
         ],
     )?;

@@ -17,7 +17,7 @@ use crate::{
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
-    panel::{Kind, Panel},
+    panel::{Kind, Panel, Row, rows},
     parse::{Ref, RefKind},
     search::{Search, find, find_in_hash},
     slide,
@@ -25,6 +25,9 @@ use crate::{
     text::{truncate, wrap_in_two},
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
+
+mod file_list;
+use file_list::{file_line, path_width, total_line};
 
 const DATE_WIDTH: usize = 4;
 const AUTHOR_WIDTH: usize = 15;
@@ -250,6 +253,7 @@ fn diff_style(kind: Kind) -> Style {
         Kind::Hunk => Style::new().fg(BLUE),
         Kind::File => Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
         Kind::Context => Style::new().fg(SUBTEXT),
+        Kind::Message => Style::new().fg(TEXT),
     }
 }
 
@@ -274,15 +278,19 @@ fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
         .border_style(Style::new().fg(SURFACE1))
 }
 
+fn row_line(row: Row, sideways: usize, path_width: usize) -> Line<'static> {
+    match row {
+        Row::Text(line) => Line::styled(from_column(&line.text, sideways), diff_style(line.kind)),
+        Row::Blank => Line::default(),
+        Row::Total(files) => total_line(files),
+        Row::File(file) => file_line(file, path_width),
+    }
+}
+
 fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize) -> Vec<Line<'static>> {
     let mut lines = header_lines(history, panel.row, now, columns);
-    lines.extend(
-        panel
-            .lines
-            .iter()
-            .skip(panel.scroll)
-            .map(|line| Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind))),
-    );
+    let path_width = path_width(&panel.files, columns);
+    lines.extend(rows(panel).skip(panel.scroll).map(|row| row_line(row, panel.sideways, path_width)));
 
     lines
 }
