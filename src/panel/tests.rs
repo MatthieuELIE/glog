@@ -50,8 +50,9 @@ fn a_merge_that_keeps_the_mode_of_its_first_parent_says_no_change_of_mode() {
 fn panel_of(count: usize, width: usize) -> Panel {
     let lines = (0..count)
         .map(|_| Line {
-            kind: Kind::Context,
+            kind: Kind::Message,
             text: "x".repeat(width),
+            number: None,
         })
         .collect();
 

@@ -27,8 +27,10 @@ use crate::{
 };
 
 mod banner;
+mod code;
 mod file_list;
 use banner::banner_line;
+use code::text_line;
 use file_list::{file_line, path_width, total_line};
 
 const DATE_WIDTH: usize = 4;
@@ -287,7 +289,7 @@ fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
 
 fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<'static> {
     match row {
-        Row::Text(line) => Line::styled(filling(&from_column(&line.text, panel.sideways), columns), diff_style(line.kind)),
+        Row::Text(line) => text_line(line, panel, columns),
         Row::Blank => Line::default(),
         Row::Total(files) => total_line(files),
         Row::File(file) => file_line(file, path_width),

@@ -2861,7 +2861,7 @@ fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
     assert_eq!(text_from(&buffer, 7, 42), "  f.txt  +1");
     assert_eq!(text_from(&buffer, 8, 42), "");
     assert_eq!(text_from(&buffer, 9, 42), banner("f.txt", "+1"));
-    assert_eq!(text_from(&buffer, 11, 42), "+one");
+    assert_eq!(text_from(&buffer, 11, 42), "  1 +one");
     assert_eq!(buffer[(42, 4)].fg, TEXT);
     assert_eq!(buffer[(42, 4)].bg, MANTLE);
 }
@@ -2874,16 +2874,16 @@ fn added_lines_are_green_removed_red_hunks_blue_and_context_subtext_on_the_panel
         "index 1..2 100644",
         "--- a/f",
         "+++ b/f",
-        "@@ -1,2 +1,2 @@",
+        "@@ -1,2 +1,2 @@ fn f",
         " same",
         "-old",
         "+new",
     ]);
 
-    assert_eq!(buffer[(42, 6)].fg, BLUE);
-    assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 8)].fg, RED);
-    assert_eq!(buffer[(42, 9)].fg, GREEN);
+    assert_eq!(buffer[(48, 6)].fg, BLUE);
+    assert_eq!(buffer[(46, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(46, 8)].fg, RED);
+    assert_eq!(buffer[(46, 9)].fg, GREEN);
     for y in [4, 6, 7] {
         assert_eq!(buffer[(42, y)].bg, MANTLE, "{y}");
     }
@@ -2913,8 +2913,8 @@ fn added_and_removed_lines_fill_the_inner_width_with_a_dark_background() {
     assert!(is_filled(&buffer, 8, ADDED_BG));
     // The terminal paints the second cell of a wide character with the first one's style, not the buffer's.
     assert_eq!(buffer[(97, 9)].bg, ADDED_BG);
-    assert_eq!(buffer[(42, 7)].fg, RED);
-    assert_eq!(buffer[(42, 8)].fg, GREEN);
+    assert_eq!(buffer[(46, 7)].fg, RED);
+    assert_eq!(buffer[(46, 8)].fg, GREEN);
 }
 
 #[test]
@@ -2931,16 +2931,16 @@ fn h_and_l_keep_the_background_on_the_whole_width() {
 fn a_context_line_starting_with_a_bullet_keeps_the_context_colour() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1,2 +1,2 @@", " - item", " + item"]);
 
-    assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 8)].fg, SUBTEXT);
+    assert_eq!(buffer[(46, 7)].fg, SUBTEXT);
+    assert_eq!(buffer[(46, 8)].fg, SUBTEXT);
 }
 
 #[test]
 fn a_removed_line_that_looks_like_a_file_header_is_red_inside_a_hunk() {
     let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "--- old", "+++ new"]);
 
-    assert_eq!(buffer[(42, 7)].fg, RED);
-    assert_eq!(buffer[(42, 8)].fg, GREEN);
+    assert_eq!(buffer[(46, 7)].fg, RED);
+    assert_eq!(buffer[(46, 8)].fg, GREEN);
 }
 
 #[test]
@@ -2957,7 +2957,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
     let buffer = panel_with(&[
         "\0",
         "diff --cc f",
-        "@@@ -1,1 -1,1 +1,1 @@@",
+        "@@@ -1,1 -1,1 +1,1 @@@ fn f",
         " +added by one",
         "+ added by two",
         "- removed",
@@ -2966,19 +2966,19 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
         "  - item",
     ]);
 
-    assert_eq!(buffer[(42, 6)].fg, BLUE);
-    assert_eq!(buffer[(42, 7)].fg, GREEN);
-    assert_eq!(buffer[(42, 8)].fg, GREEN);
-    assert_eq!(buffer[(42, 9)].fg, RED);
-    assert_eq!(buffer[(42, 10)].fg, RED);
-    assert_eq!(buffer[(42, 11)].fg, SUBTEXT);
-    assert_eq!(buffer[(42, 12)].fg, SUBTEXT);
+    assert_eq!(buffer[(48, 6)].fg, BLUE);
+    assert_eq!(buffer[(46, 7)].fg, GREEN);
+    assert_eq!(buffer[(46, 8)].fg, GREEN);
+    assert_eq!(buffer[(46, 9)].fg, RED);
+    assert_eq!(buffer[(46, 10)].fg, RED);
+    assert_eq!(buffer[(46, 11)].fg, SUBTEXT);
+    assert_eq!(buffer[(46, 12)].fg, SUBTEXT);
     assert!(is_filled(&buffer, 7, ADDED_BG));
     assert!(is_filled(&buffer, 8, ADDED_BG));
     assert!(is_filled(&buffer, 9, REMOVED_BG));
     assert!(is_filled(&buffer, 10, REMOVED_BG));
     assert!(is_filled(&buffer, 11, MANTLE));
-    assert_eq!(text_from(&buffer, 8, 42), "+ added by two");
+    assert_eq!(text_from(&buffer, 8, 42), "  2 + added by two");
 }
 
 #[test]
@@ -2994,6 +2994,112 @@ fn the_lines_that_are_not_code_have_no_background() {
 
     assert!(is_filled(&buffer, 8, MANTLE));
     assert!(is_filled(&buffer, 9, MANTLE));
+}
+
+fn rows_from(buffer: &Buffer, first: u16, last: u16) -> Vec<String> {
+    (first..=last).map(|y| text_from(buffer, y, 42)).collect()
+}
+
+#[test]
+fn each_line_of_code_has_its_old_number_when_removed_and_its_new_one_otherwise() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --git a/f b/f",
+        "@@ -9,3 +41,3 @@ fn main() {",
+        " same",
+        "-old",
+        "+new",
+        " last",
+    ]);
+
+    assert_eq!(rows_from(&buffer, 7, 10), [" 41  same", " 10 -old", " 42 +new", " 43  last"]);
+    assert_eq!(buffer[(43, 8)].fg, OVERLAY_COLOR);
+    assert!(is_filled(&buffer, 8, REMOVED_BG));
+    assert!(is_filled(&buffer, 9, ADDED_BG));
+}
+
+#[test]
+fn a_hunk_line_is_a_midline_ellipsis_followed_by_the_function_git_names_or_alone() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --git a/f b/f",
+        "@@ -9 +9 @@ fn from_column(text: &str) {",
+        " a",
+        "@@ -20,0 +21 @@",
+        "+b",
+    ]);
+
+    assert_eq!(
+        rows_from(&buffer, 6, 9),
+        ["  ⋯   fn from_column(text: &str) {", "  9  a", "  ⋯", " 21 +b"]
+    );
+    assert_eq!(colour_of(&buffer, 6, "⋯"), OVERLAY_COLOR);
+    assert_eq!(colour_of(&buffer, 6, "fn"), BLUE);
+}
+
+#[test]
+fn in_a_combined_diff_only_the_lines_of_the_result_have_a_number() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --cc f",
+        "@@@ -1,2 -1,2 +7,3 @@@ fn merged",
+        "  same",
+        "- removed",
+        " -removed too",
+        " +added",
+        "++both",
+    ]);
+
+    assert_eq!(
+        rows_from(&buffer, 6, 11),
+        [
+            "  ⋯   fn merged",
+            "  7   same",
+            "    - removed",
+            "     -removed too",
+            "  8  +added",
+            "  9 ++both"
+        ]
+    );
+}
+
+#[test]
+fn the_lines_that_are_not_code_have_no_number_and_shift_none() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --git a/f b/f",
+        "@@ -1 +1,2 @@",
+        "-old",
+        "\\ No newline at end of file",
+        "+new",
+        "",
+        "diff truncated at 10,000 lines",
+    ]);
+
+    assert_eq!(
+        rows_from(&buffer, 7, 11),
+        [
+            "  1 -old",
+            "    \\ No newline at end of file",
+            "  1 +new",
+            "  2",
+            "    diff truncated at 10,000 lines"
+        ]
+    );
+}
+
+#[test]
+fn the_number_column_widens_to_the_largest_number_received() {
+    let inputs = [
+        opened("j"),
+        vec![show(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "+a"])],
+        vec![show(&["@@ -999,2 +5 @@", "-b", "-c"])],
+    ]
+    .concat();
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &inputs);
+
+    assert_eq!(rows_from(&buffer, 6, 10), ["   ⋯", "   1 +a", "   ⋯", " 999 -b", "1000 -c"]);
 }
 
 #[test]
@@ -3658,9 +3764,9 @@ fn the_banner_of_the_file_being_read_stays_under_the_header_as_j_and_k_scroll() 
     let down = two_files_after(16, typed("jjjjjj"));
     let back = two_files_after(16, typed("jjjjjjk"));
 
-    assert_eq!(panel_texts(&down, 4, 5), [banner("a", "+12"), "a3".to_string()]);
+    assert_eq!(panel_texts(&down, 4, 5), [banner("a", "+12"), "    a3".to_string()]);
     assert_eq!(down[(42, 4)].bg, SURFACE0);
-    assert_eq!(panel_texts(&back, 4, 5), [banner("a", "+12"), "a2".to_string()]);
+    assert_eq!(panel_texts(&back, 4, 5), [banner("a", "+12"), "    a2".to_string()]);
 }
 
 #[test]
@@ -3670,8 +3776,8 @@ fn the_stuck_banner_gives_way_to_the_next_files_banner() {
     let past = two_files_after(16, typed(&"j".repeat(19)));
 
     assert_eq!(panel_texts(&last_line, 4, 6), [banner("a", "+12"), String::new(), banner("b", "+12")]);
-    assert_eq!(panel_texts(&gap, 4, 6), [String::new(), banner("b", "+12"), "b1".to_string()]);
-    assert_eq!(panel_texts(&past, 4, 5), [banner("b", "+12"), "b2".to_string()]);
+    assert_eq!(panel_texts(&gap, 4, 6), [String::new(), banner("b", "+12"), "    b1".to_string()]);
+    assert_eq!(panel_texts(&past, 4, 5), [banner("b", "+12"), "    b2".to_string()]);
 }
 
 #[test]
@@ -3690,10 +3796,10 @@ fn ctrl_d_ctrl_u_g_and_capital_g_keep_the_banner_of_the_file_being_read() {
     let bottom = two_files_after(16, typed("G"));
     let top = two_files_after(16, typed("Gg"));
 
-    assert_eq!(panel_texts(&half_down, 4, 5), [banner("a", "+12"), "a4".to_string()]);
-    assert_eq!(panel_texts(&half_back, 4, 5), [banner("a", "+12"), "a4".to_string()]);
-    assert_eq!(panel_texts(&bottom, 4, 5), [banner("b", "+12"), "b3".to_string()]);
-    assert_eq!(text_from(&bottom, 14, 42), "b12");
+    assert_eq!(panel_texts(&half_down, 4, 5), [banner("a", "+12"), "    a4".to_string()]);
+    assert_eq!(panel_texts(&half_back, 4, 5), [banner("a", "+12"), "    a4".to_string()]);
+    assert_eq!(panel_texts(&bottom, 4, 5), [banner("b", "+12"), "    b3".to_string()]);
+    assert_eq!(text_from(&bottom, 14, 42), "    b12");
     assert_eq!(text_from(&top, 4, 42), "2 files  +24");
 }
 
@@ -3701,15 +3807,15 @@ fn ctrl_d_ctrl_u_g_and_capital_g_keep_the_banner_of_the_file_being_read() {
 fn a_diff_of_one_row_shows_its_line_rather_than_the_stuck_banner() {
     let bottom = two_files_after(6, typed("G"));
 
-    assert_eq!(text_from(&bottom, 4, 42), "b12");
+    assert_eq!(text_from(&bottom, 4, 42), "    b12");
 }
 
 #[test]
 fn ctrl_d_and_ctrl_u_skip_no_line_under_the_stuck_banner_of_a_short_terminal() {
     let under_banner = |chords: Vec<Input>| text_from(&two_files_after(7, chords), 5, 42);
 
-    assert_eq!([4, 5, 6].map(|times| under_banner(ctrl('d', times))), ["a1", "a2", "a3"]);
-    assert_eq!(under_banner([ctrl('d', 6), ctrl('u', 1)].concat()), "a2");
+    assert_eq!([4, 5, 6].map(|times| under_banner(ctrl('d', times))), ["    a1", "    a2", "    a3"]);
+    assert_eq!(under_banner([ctrl('d', 6), ctrl('u', 1)].concat()), "    a2");
 }
 
 /// A banner of the 56 columns inside the frame of a panel in a terminal 100 columns wide.
@@ -3741,9 +3847,9 @@ fn each_file_of_the_diff_opens_on_a_blank_line_then_a_full_width_banner_in_place
     assert_eq!(text_from(&buffer, 6, 42), "  b.rs  -6");
     assert_eq!(text_from(&buffer, 7, 42), "");
     assert_eq!(text_from(&buffer, 8, 42), banner("a.rs", "+22 -15"));
-    assert_eq!(text_from(&buffer, 9, 42), "@@ -1 +1 @@");
-    assert_eq!(text_from(&buffer, 10, 42), "--- kept");
-    assert_eq!(text_from(&buffer, 11, 42), "+++ kept");
+    assert_eq!(text_from(&buffer, 9, 42), "  ⋯");
+    assert_eq!(text_from(&buffer, 10, 42), "  1 --- kept");
+    assert_eq!(text_from(&buffer, 11, 42), "  1 +++ kept");
     assert_eq!(text_from(&buffer, 12, 42), "");
     assert_eq!(text_from(&buffer, 13, 42), banner("b.rs", "-6"));
     assert!((42..98).all(|x| buffer[(x, 8)].bg == SURFACE0));
@@ -3836,7 +3942,7 @@ fn h_and_l_leave_the_banners_in_place_and_gits_hidden_lines_do_not_widen_the_scr
     let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("llllll")].concat());
 
     assert!(text_from(&buffer, 5, 42).starts_with(" …nnn"));
-    assert_eq!(text_from(&buffer, 7, 42), alphabet(59)[3..]);
+    assert_eq!(text_from(&buffer, 7, 42), format!("  1 {}", &alphabet(59)[7..]));
 }
 
 #[test]
@@ -3848,7 +3954,7 @@ fn capital_g_reaches_the_last_line_of_a_diff_with_banners() {
     let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
 
     assert_eq!(text_from(&buffer, 4, 42), banner("a", "+1"));
-    assert_eq!(text_from(&buffer, 14, 42), "last");
+    assert_eq!(text_from(&buffer, 14, 42), "    last");
 }
 
 #[test]
@@ -3862,5 +3968,5 @@ fn h_and_l_leave_the_file_list_in_place_and_capital_g_reaches_the_diff_under_it(
     let bottom = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("G")].concat());
 
     assert_eq!(text_from(&buffer, 5, 42), "  a.rs  +1");
-    assert_eq!(text_from(&bottom, 14, 42), alphabet(56));
+    assert_eq!(text_from(&bottom, 14, 42), format!("    {}", alphabet(52)));
 }
