@@ -12,6 +12,8 @@ pub const BLUE: Color = Color::Rgb(0x89, 0xb4, 0xfa);
 pub const GREEN: Color = Color::Rgb(0xa6, 0xe3, 0xa1);
 pub const YELLOW: Color = Color::Rgb(0xf9, 0xe2, 0xaf);
 pub const RED: Color = Color::Rgb(0xf3, 0x8b, 0xa8);
+pub const DARK_GREEN: Color = Color::Rgb(0x1f, 0x2f, 0x2b);
+pub const DARK_RED: Color = Color::Rgb(0x35, 0x21, 0x2e);
 
 pub const LANE_COLORS: [Color; 8] = [
     MAUVE,

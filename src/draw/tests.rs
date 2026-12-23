@@ -2884,9 +2884,47 @@ fn added_lines_are_green_removed_red_hunks_blue_and_context_subtext_on_the_panel
     assert_eq!(buffer[(42, 7)].fg, SUBTEXT);
     assert_eq!(buffer[(42, 8)].fg, RED);
     assert_eq!(buffer[(42, 9)].fg, GREEN);
-    for y in [4, 6, 7, 8, 9] {
+    for y in [4, 6, 7] {
         assert_eq!(buffer[(42, y)].bg, MANTLE, "{y}");
     }
+}
+
+const ADDED_BG: Color = Color::Rgb(0x1f, 0x2f, 0x2b);
+const REMOVED_BG: Color = Color::Rgb(0x35, 0x21, 0x2e);
+
+/// Whether the 56 columns inside the frame of the panel have this background on row `y`, and the blank column on each side keeps the panel's.
+fn is_filled(buffer: &Buffer, y: u16, background: Color) -> bool {
+    (42..98).all(|x| buffer[(x, y)].bg == background) && [41, 98].iter().all(|&x| buffer[(x, y)].bg == MANTLE)
+}
+
+#[test]
+fn a_crlf_line_fills_the_inner_width_with_its_background() {
+    let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -0,0 +1 @@", "+crlf\r"]);
+
+    assert!(is_filled(&buffer, 7, ADDED_BG));
+}
+
+#[test]
+fn added_and_removed_lines_fill_the_inner_width_with_a_dark_background() {
+    let wide = format!("+{}", "字".repeat(40));
+    let buffer = panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1,2 @@", "-old", "+new", &wide]);
+
+    assert!(is_filled(&buffer, 7, REMOVED_BG));
+    assert!(is_filled(&buffer, 8, ADDED_BG));
+    // The terminal paints the second cell of a wide character with the first one's style, not the buffer's.
+    assert_eq!(buffer[(97, 9)].bg, ADDED_BG);
+    assert_eq!(buffer[(42, 7)].fg, RED);
+    assert_eq!(buffer[(42, 8)].fg, GREEN);
+}
+
+#[test]
+fn h_and_l_keep_the_background_on_the_whole_width() {
+    let long = format!("+{}", alphabet(80));
+    let lines = ["\0", "diff --git a/f b/f", "@@ -0,0 +1,2 @@", "+x", &long];
+
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(&lines)], typed("lll")].concat());
+
+    assert!(is_filled(&buffer, 7, ADDED_BG));
 }
 
 #[test]
@@ -2935,6 +2973,27 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
     assert_eq!(buffer[(42, 10)].fg, RED);
     assert_eq!(buffer[(42, 11)].fg, SUBTEXT);
     assert_eq!(buffer[(42, 12)].fg, SUBTEXT);
+    assert!(is_filled(&buffer, 7, ADDED_BG));
+    assert!(is_filled(&buffer, 8, ADDED_BG));
+    assert!(is_filled(&buffer, 9, REMOVED_BG));
+    assert!(is_filled(&buffer, 10, REMOVED_BG));
+    assert!(is_filled(&buffer, 11, MANTLE));
+    assert_eq!(text_from(&buffer, 8, 42), "+ added by two");
+}
+
+#[test]
+fn the_lines_that_are_not_code_have_no_background() {
+    let buffer = panel_with(&[
+        "\0",
+        "diff --git a/f b/f",
+        "@@ -1 +1 @@",
+        "+new",
+        "\\ No newline at end of file",
+        "diff truncated at 10,000 lines",
+    ]);
+
+    assert!(is_filled(&buffer, 8, MANTLE));
+    assert!(is_filled(&buffer, 9, MANTLE));
 }
 
 #[test]

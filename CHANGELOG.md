@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The file list of the detail panel opens with the number of files and the total of their counters, then gives each file its added lines in green and its removed lines in red, aligned, without the zero counters. A binary file shows `binary`, a rename both its names, a path too long for the panel is cut at its start, and an accented name reads as it is. The commit message above the list takes the main text colour.
 - While the diff in the detail panel scrolls, the banner of the file being read stays under the header, in place of the first line on screen, until the next file's banner is reached.
 - Each file of the diff in the detail panel opens on a blank line and a full-width banner, its name in bold on the left and its counters on the right, in place of git's `diff --git`, `index`, `---`, `+++`, similarity and mode lines. The banner reads `a.txt → d/c.txt` for a rename, says `new` or `deleted` after the name, `binary` in place of the counters and `mode 100644 → 100755` for a change of permissions, and cuts a path too long for it at its start. `h` and `l` leave it in place.
+- Added lines of the diff in the detail panel have a dark green background and removed lines a dark red one, across the whole width of the panel.
 
 ## [0.2.0] - 2026-12-23
 

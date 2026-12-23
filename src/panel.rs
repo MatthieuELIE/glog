@@ -159,6 +159,10 @@ fn expand_tabs(text: &str) -> String {
             continue;
         }
 
+        if character.is_control() {
+            continue;
+        }
+
         expanded.push(character);
         column += character.width().unwrap_or(0);
     }
