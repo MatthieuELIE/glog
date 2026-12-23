@@ -294,6 +294,7 @@ fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<
         Row::Total(files) => total_line(files),
         Row::File(file) => file_line(file, path_width),
         Row::Banner(banner) => banner_line(banner, &panel.files, columns),
+        Row::Failure(text) => Line::styled(text.to_string(), diff_style(Kind::Failure)),
     }
 }
 
@@ -301,7 +302,7 @@ fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize, heigh
     let mut lines = header_lines(history, panel.row, now, columns);
     let path_width = path_width(panel.widest, columns);
     let diff_height = height.saturating_sub(lines.len());
-    lines.extend(visible_rows(panel, diff_height).map(|row| row_line(row, panel, path_width, columns)));
+    lines.extend(visible_rows(panel, diff_height, columns).map(|row| row_line(row, panel, path_width, columns)));
 
     lines
 }

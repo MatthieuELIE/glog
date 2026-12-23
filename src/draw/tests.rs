@@ -3220,6 +3220,46 @@ fn a_failure_of_git_show_is_written_in_red_under_the_header_that_stays() {
     assert_eq!(buffer[(42, 5)].fg, RED);
 }
 
+fn wide_failure() -> Vec<Input> {
+    let message = format!("{} {} {}\nend", "a".repeat(30), "b".repeat(30), "c".repeat(60));
+
+    vec![show_failed(&message)]
+}
+
+#[test]
+fn a_failure_wider_than_the_panel_goes_on_as_many_lines_as_it_needs_broken_between_words() {
+    let buffer = draw_inputs(&header_log(), 100, 16, &[opened("j"), wide_failure()].concat());
+
+    let texts = [4, 5, 6, 7, 8, 9].map(|y| text_from(&buffer, y, 42));
+
+    assert_eq!(
+        texts,
+        [
+            "a".repeat(30),
+            "b".repeat(30),
+            "c".repeat(56),
+            "c".repeat(4),
+            "end".to_string(),
+            String::new()
+        ]
+    );
+    assert_eq!(buffer[(42, 7)].fg, RED);
+}
+
+#[test]
+fn capital_g_reaches_the_end_of_a_failure_wider_than_the_panel_and_a_wider_terminal_brings_its_start_back() {
+    let bottom = [opened("j"), wide_failure(), typed("G")].concat();
+    let grown = [bottom.clone(), vec![Input::Resize(250, 9)]].concat();
+
+    let short = draw_inputs(&header_log(), 100, 9, &bottom);
+    let wide = draw_inputs(&header_log(), 100, 9, &grown);
+
+    assert_eq!(text_from(&short, 4, 42), "b".repeat(30));
+    assert_eq!(text_from(&short, 7, 42), "end");
+    assert!(text_from(&wide, 4, 102).starts_with("aaa"));
+    assert_eq!(text_from(&wide, 5, 102), "end");
+}
+
 #[test]
 fn lines_past_the_bottom_of_the_panel_are_not_drawn() {
     let buffer = draw_inputs(&header_log(), 100, 9, &[opened("j"), vec![show(&["a", "b", "c", "d", "e"])]].concat());

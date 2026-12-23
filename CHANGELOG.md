@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added lines of the diff in the detail panel have a dark green background and removed lines a dark red one, across the whole width of the panel.
 - Each line of code of the diff in the detail panel shows its line number, the old one for a removed line and the new one for the others, in a column that widens with the numbers. A `@@` line reads `⋯` followed by the function git names. In a conflicted merge only the lines present in the result have a number.
 - With the detail panel open, `h` and `l` slide the code only: numbers, signs, file banners, `⋯` lines, commit message and file list stay in place, and the scroll stops when the end of the widest line of code reaches the right edge.
+- When git fails to show a commit, a message wider than the detail panel goes on the next lines, broken between words, instead of being cut at the right edge.
 
 ## [0.2.0] - 2026-12-23
 
