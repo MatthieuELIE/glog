@@ -22,8 +22,8 @@ use crate::{
     search::{Search, find, find_in_hash},
     slide,
     status::{StatusContext, render_status},
-    text::{truncate, wrap_in_two},
-    theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
+    text::{fitting, truncate, wrap_in_two},
+    theme::{BASE, BLUE, DARK_GREEN, DARK_RED, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
 mod banner;
@@ -60,6 +60,11 @@ fn from_column(text: &str, columns: usize) -> String {
     }
 
     rest
+}
+
+/// `text` cut or padded to exactly `columns`, so that its background reaches the right edge.
+fn filling(text: &str, columns: usize) -> String {
+    pad(fitting(text, columns), columns)
 }
 
 fn lane_color(color: u32) -> Color {
@@ -250,8 +255,9 @@ fn header_lines(history: &History, row: usize, now: i64, columns: usize) -> Vec<
 
 fn diff_style(kind: Kind) -> Style {
     match kind {
-        Kind::Add => Style::new().fg(GREEN),
-        Kind::Remove | Kind::Failure => Style::new().fg(RED),
+        Kind::Add => Style::new().fg(GREEN).bg(DARK_GREEN),
+        Kind::Remove => Style::new().fg(RED).bg(DARK_RED),
+        Kind::Failure => Style::new().fg(RED),
         Kind::Hunk => Style::new().fg(BLUE),
         Kind::Context | Kind::File(_) => Style::new().fg(SUBTEXT),
         Kind::Message => Style::new().fg(TEXT),
@@ -281,7 +287,7 @@ fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
 
 fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<'static> {
     match row {
-        Row::Text(line) => Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind)),
+        Row::Text(line) => Line::styled(filling(&from_column(&line.text, panel.sideways), columns), diff_style(line.kind)),
         Row::Blank => Line::default(),
         Row::Total(files) => total_line(files),
         Row::File(file) => file_line(file, path_width),

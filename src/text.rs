@@ -4,7 +4,7 @@ pub const ELLIPSIS: char = '…';
 pub const STATUS_SEPARATOR: &str = "  ";
 
 /// The longest start of `text` that fits in `width` columns.
-fn fitting(text: &str, width: usize) -> &str {
+pub fn fitting(text: &str, width: usize) -> &str {
     let end = text
         .char_indices()
         .map(|(index, character)| index + character.len_utf8())
