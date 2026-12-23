@@ -15,7 +15,7 @@ brew install matthieuelie/tap/glog
 Keep the full name: a plain `brew install glog` installs Google's logging library. Elsewhere, build it with Rust:
 
 ```sh
-cargo install --locked --git https://github.com/MatthieuELIE/glog --tag v0.1.4
+cargo install --locked --git https://github.com/MatthieuELIE/glog --tag v0.2.0
 ```
 
 This puts `glog` in `~/.cargo/bin`. From a clone, run `cargo install --locked --path .` instead.
