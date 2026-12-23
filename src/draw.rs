@@ -230,14 +230,14 @@ fn fitting_hash(history: &History, row: usize, room: usize) -> String {
 }
 
 fn meta_line(history: &History, row: usize, now: i64, columns: usize) -> Line<'static> {
-    let author = history.author(row);
     let date = relative(now, history.time(row));
-    let taken = author.width() + date.width() + 2 * META_SEPARATOR.width();
-    let hash = fitting_hash(history, row, columns.saturating_sub(taken));
+    let room = columns.saturating_sub(date.width() + 2 * META_SEPARATOR.width());
+    let author = truncate(history.author(row), room.saturating_sub(SHORT_HASH_WIDTH));
+    let hash = fitting_hash(history, row, room.saturating_sub(author.width()));
     let dim = Style::new().fg(OVERLAY);
 
     Line::from(vec![
-        Span::styled(author.to_string(), Style::new().fg(SUBTEXT)),
+        Span::styled(author, Style::new().fg(SUBTEXT)),
         Span::styled(META_SEPARATOR, dim),
         Span::styled(date, dim),
         Span::styled(META_SEPARATOR, dim),

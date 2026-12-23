@@ -2542,6 +2542,18 @@ fn the_hash_under_the_subject_is_full_when_the_line_has_the_room_and_seven_chara
     assert_eq!(text_from(&narrow, 2, 0), "Ann · 14d · abcdef0");
 }
 
+#[test]
+fn an_author_that_leaves_no_room_for_the_short_hash_ends_with_an_ellipsis() {
+    let meta_of = |author: &str| {
+        let log = line(&full_hash('1'), "", "", "1740800", author, "subject");
+
+        text_from(&draw_inputs(&log, 100, 9, &opened("")), 2, 42)
+    };
+
+    assert_eq!(meta_of(&"a".repeat(41)), format!("{} · 3d · abcdef0", "a".repeat(41)));
+    assert_eq!(meta_of(&"a".repeat(42)), format!("{}… · 3d · abcdef0", "a".repeat(40)));
+}
+
 fn subject_log(subject: &str) -> String {
     line(&full_hash('1'), "", "", "1740800", "Ann", subject)
 }
