@@ -11,7 +11,9 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     date::relative,
-    geometry::{CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_framed, panel_inner, panel_width, window_width},
+    geometry::{
+        CELLS_PER_LANE, EDGE_CELLS, MIN_DIMMED_WINDOW, STATUS_ROWS, graph_width, panel_columns, panel_framed, panel_inner, panel_width, window_width,
+    },
     history::{History, SHORT_HASH_WIDTH},
     lanes::{Cell, advance, cells},
     nav::{Loading, Session},
@@ -20,13 +22,14 @@ use crate::{
     search::{Search, find, find_in_hash},
     slide,
     status::{StatusContext, render_status},
-    text::{STATUS_SEPARATOR, truncate},
+    text::{truncate, wrap_in_two},
     theme::{BASE, BLUE, GREEN, LANE_COLORS, MANTLE, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, YELLOW},
 };
 
 const DATE_WIDTH: usize = 4;
 const AUTHOR_WIDTH: usize = 15;
 const SEPARATORS_WIDTH: usize = 4;
+const META_SEPARATOR: &str = " · ";
 
 fn pad(text: &str, width: usize) -> String {
     let padding = width.saturating_sub(text.width());
@@ -204,17 +207,40 @@ fn is_head(refs: &[Ref]) -> bool {
     refs.iter().any(|reference| matches!(reference.kind, RefKind::Head | RefKind::HeadBranch))
 }
 
-fn header_lines(history: &History, row: usize, now: i64) -> Vec<Line<'static>> {
-    vec![
-        Line::styled(history.full_hash(row), Style::new().fg(OVERLAY)),
-        Line::from(vec![
-            Span::styled(history.author(row).to_string(), Style::new().fg(SUBTEXT)),
-            Span::raw(STATUS_SEPARATOR),
-            Span::styled(relative(now, history.time(row)), Style::new().fg(OVERLAY)),
-        ]),
-        Line::default(),
-        Line::styled(history.subject(row).to_string(), subject_style(true)),
-    ]
+/// The full hash of the commit when it fits in `room` columns, its short hash otherwise.
+fn fitting_hash(history: &History, row: usize, room: usize) -> String {
+    let full = history.full_hash(row);
+    if full.width() <= room {
+        return full;
+    }
+
+    history.short_hash(row).to_string()
+}
+
+fn meta_line(history: &History, row: usize, now: i64, columns: usize) -> Line<'static> {
+    let author = history.author(row);
+    let date = relative(now, history.time(row));
+    let taken = author.width() + date.width() + 2 * META_SEPARATOR.width();
+    let hash = fitting_hash(history, row, columns.saturating_sub(taken));
+    let dim = Style::new().fg(OVERLAY);
+
+    Line::from(vec![
+        Span::styled(author.to_string(), Style::new().fg(SUBTEXT)),
+        Span::styled(META_SEPARATOR, dim),
+        Span::styled(date, dim),
+        Span::styled(META_SEPARATOR, dim),
+        Span::styled(hash, dim),
+    ])
+}
+
+fn header_lines(history: &History, row: usize, now: i64, columns: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = wrap_in_two(history.subject(row), columns)
+        .into_iter()
+        .map(|line| Line::styled(line, subject_style(true)))
+        .collect();
+    lines.extend([meta_line(history, row, now, columns), Line::default()]);
+
+    lines
 }
 
 fn diff_style(kind: Kind) -> Style {
@@ -248,13 +274,8 @@ fn panel_block(terminal_width: u16, hidden: u16) -> Block<'static> {
         .border_style(Style::new().fg(SURFACE1))
 }
 
-fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, history: &History, now: i64) {
-    let [_, full] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
-    let area = Rect { x: full.x + hidden, ..full };
-    let shown = area.intersection(list_area);
-    let content = panel_inner(area, list_area.width).intersection(list_area);
-    let mut lines = header_lines(history, panel.row, now);
-    lines.push(Line::default());
+fn panel_lines(history: &History, panel: &Panel, now: i64, columns: usize) -> Vec<Line<'static>> {
+    let mut lines = header_lines(history, panel.row, now, columns);
     lines.extend(
         panel
             .lines
@@ -262,6 +283,17 @@ fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, 
             .skip(panel.scroll)
             .map(|line| Line::styled(from_column(&line.text, panel.sideways), diff_style(line.kind))),
     );
+
+    lines
+}
+
+fn render_panel(frame: &mut Frame, list_area: Rect, panel: &Panel, hidden: u16, history: &History, now: i64) {
+    let [_, full] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(panel_width(list_area.width))]).areas(list_area);
+    let area = Rect { x: full.x + hidden, ..full };
+    let shown = area.intersection(list_area);
+    let content = panel_inner(area, list_area.width).intersection(list_area);
+    let columns = panel_columns(usize::from(list_area.width));
+    let lines = panel_lines(history, panel, now, columns);
 
     frame.render_widget(Clear, shown);
     frame.render_widget(panel_block(list_area.width, hidden), shown);

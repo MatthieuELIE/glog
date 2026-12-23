@@ -89,10 +89,10 @@ pub fn panel_rows(terminal_height: usize) -> usize {
     list_height(terminal_height).saturating_sub(usize::from(2 * PANEL_EDGE_ROWS))
 }
 
-/// The rows the header and the blank line under it take at the top of the panel.
-pub const HEADER_ROWS: usize = 5;
+/// The rows of the header under the subject: the author, date and hash line, then a blank one.
+const ROWS_UNDER_SUBJECT: usize = 2;
 
-/// The rows of the diff the panel shows in a terminal `terminal_height` rows high.
-pub fn panel_diff_rows(terminal_height: usize) -> usize {
-    panel_rows(terminal_height).saturating_sub(HEADER_ROWS)
+/// The rows of the diff the panel shows in a terminal `terminal_height` rows high, under a subject of `subject_rows` rows.
+pub fn panel_diff_rows(terminal_height: usize, subject_rows: usize) -> usize {
+    panel_rows(terminal_height).saturating_sub(subject_rows + ROWS_UNDER_SUBJECT)
 }

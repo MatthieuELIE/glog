@@ -6,8 +6,6 @@ exclude_re = [
     # poll_wait and the && of key_pressed only change how long the loop waits for a key: the screen and the exit code do not show it.
     'src/main\.rs:84:5: replace poll_wait -> Duration with Default::default\(\)',
     'src/main\.rs:92:58: replace && with \|\| in key_pressed',
-    # With a width of 0 the extra ellipsis lands past the end of the area and ratatui clips it, so nothing shown changes.
-    'src/text\.rs:20:14: replace > with >= in truncate',
     # An end never sits in the node's column: a joined lane lies right of the node and an opened lane takes a free column, never the node's.
     'src/lanes\.rs:179:30: replace < with <= in end_symbol',
     # Replaying from row 0 over the resume point's state rewrites every column the state holds with the value it already has: the result is the same, only slower: the key latency of bench/run.py is the guard.
