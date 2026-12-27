@@ -147,7 +147,7 @@ fn stream_lines(stdout: impl Read, events: &Sender<Shown>) -> Streamed {
     let send = |lines: Vec<String>| events.send(Shown::Lines(lines)).is_ok();
 
     match stream_batches(stdout, MAX_DIFF_LINES, Some, send) {
-        Streamed::Truncated if !send(vec![TRUNCATED.to_string()]) => Streamed::Gone,
+        Streamed::Truncated if events.send(Shown::Truncated(TRUNCATED.to_string())).is_err() => Streamed::Gone,
         streamed => streamed,
     }
 }

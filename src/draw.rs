@@ -31,7 +31,7 @@ mod code;
 mod file_list;
 use banner::banner_line;
 use code::text_line;
-use file_list::{file_line, path_width, total_line};
+use file_list::{file_line, partial_count_line, path_width, total_line};
 
 const DATE_WIDTH: usize = 4;
 const AUTHOR_WIDTH: usize = 15;
@@ -292,6 +292,7 @@ fn row_line(row: Row, panel: &Panel, path_width: usize, columns: usize) -> Line<
         Row::Text(line) => text_line(line, panel, columns),
         Row::Blank => Line::default(),
         Row::Total(files) => total_line(files),
+        Row::PartialCount(count) => partial_count_line(count),
         Row::File(file) => file_line(file, path_width),
         Row::Banner(banner) => banner_line(banner, &panel.files, columns),
         Row::Failure(text) => Line::styled(text.to_string(), diff_style(Kind::Failure)),

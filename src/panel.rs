@@ -21,6 +21,8 @@ const TAB_STOP: usize = 4;
 #[derive(Clone, Debug)]
 pub enum Shown {
     Lines(Vec<String>),
+    /// The reading stopped at its limit, with the notice that says so.
+    Truncated(String),
     Done,
     Failed(String),
 }
@@ -39,6 +41,8 @@ pub enum Row<'a> {
     Text(&'a Line),
     Blank,
     Total(&'a [FileCount]),
+    /// The number of files read from a list the reader did not read to its end.
+    PartialCount(usize),
     File(&'a FileCount),
     Banner(&'a Banner),
     /// The part of a line of git's failure that fits in the panel's width.
@@ -78,6 +82,8 @@ pub struct Panel {
     pub lines: Vec<Line>,
     /// The files of the commit with their counters, in git's order.
     pub files: Vec<FileCount>,
+    /// Whether the reading stopped inside the file list.
+    partial: bool,
     /// The widths of the columns of `files`.
     pub widest: Widest,
     /// The banners of the files of the diff received so far, in the diff's order.
@@ -101,6 +107,7 @@ impl Panel {
             row,
             lines: Vec::new(),
             files: Vec::new(),
+            partial: false,
             widest: Widest::default(),
             banners: Vec::new(),
             message_len: 0,
@@ -312,9 +319,21 @@ fn push_patch(panel: Panel, text: &str) -> Panel {
     push_code(panel, text)
 }
 
+/// git writes a blank line before the file list and another after it.
+fn push_list_edge(panel: Panel) -> Panel {
+    if panel.files.is_empty() {
+        return panel;
+    }
+
+    Panel {
+        section: Section::Patch,
+        ..panel
+    }
+}
+
 fn push_file(panel: Panel, text: &str) -> Panel {
     if text.is_empty() {
-        return panel;
+        return push_list_edge(panel);
     }
 
     let Some(file) = parse_numstat(text) else {
@@ -342,7 +361,7 @@ pub fn rows(panel: &Panel, panel_width: usize) -> impl Iterator<Item = Row<'_>> 
     message
         .iter()
         .map(Row::Text)
-        .chain(list_rows(&panel.files, !message.is_empty()))
+        .chain(list_rows(panel, !message.is_empty()))
         .chain(patch.iter().flat_map(move |line| patch_rows(line, &panel.banners, panel_width)))
 }
 
@@ -384,30 +403,41 @@ fn patch_rows<'a>(line: &'a Line, banners: &'a [Banner], panel_width: usize) -> 
     rows.into_iter().flatten().chain(failure.into_iter().flatten().map(Row::Failure))
 }
 
-fn list_rows(files: &[FileCount], under_message: bool) -> impl Iterator<Item = Row<'_>> {
-    let listed = !files.is_empty();
-    let gap = (listed && under_message).then_some(Row::Blank);
-    let total = listed.then_some(Row::Total(files));
+/// The first row of the file list.
+fn list_head(panel: &Panel) -> Row<'_> {
+    if panel.partial {
+        return Row::PartialCount(panel.files.len());
+    }
 
-    gap.into_iter().chain(total).chain(files.iter().map(Row::File))
+    Row::Total(&panel.files)
+}
+
+fn list_rows(panel: &Panel, under_message: bool) -> impl Iterator<Item = Row<'_>> {
+    let listed = !panel.files.is_empty();
+    let gap = (listed && under_message).then_some(Row::Blank);
+    let head = listed.then(|| list_head(panel));
+
+    gap.into_iter().chain(head).chain(panel.files.iter().map(Row::File))
+}
+
+fn mark_truncated(panel: Panel, notice: &str) -> Panel {
+    Panel {
+        partial: panel.section == Section::Files,
+        ..append_plain(panel, Kind::Context, notice)
+    }
+}
+
+fn append_failure(panel: Panel, message: &str) -> Panel {
+    message.lines().fold(panel, |panel, text| append_plain(panel, Kind::Failure, text))
 }
 
 /// Adds what the reader of `git show` sent to the panel.
 pub fn receive(panel: Panel, event: Shown) -> Panel {
     match event {
         Shown::Lines(lines) => lines.iter().fold(panel, |panel, text| push_line(panel, text)),
+        Shown::Truncated(notice) => mark_truncated(panel, &notice),
         Shown::Done => panel,
-        Shown::Failed(message) => {
-            let mut lines = panel.lines;
-            lines.extend(message.lines().map(|text| Line {
-                kind: Kind::Failure,
-                text: expand_tabs(text),
-                number: None,
-                signs: 0,
-            }));
-
-            Panel { lines, ..panel }
-        }
+        Shown::Failed(message) => append_failure(panel, &message),
     }
 }
 

@@ -49,6 +49,10 @@ pub(super) fn total_line(files: &[FileCount]) -> Line<'static> {
     Line::from(spans)
 }
 
+pub(super) fn partial_count_line(count: usize) -> Line<'static> {
+    Line::styled(format!("{count}+ files"), Style::new().fg(OVERLAY))
+}
+
 fn listed_name(file: &FileCount) -> String {
     shown_name(file.old_path.as_deref(), &file.path)
 }
