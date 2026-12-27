@@ -1,0 +1,1698 @@
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    buffer::Buffer,
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    style::{Color, Modifier},
+};
+
+use crate::{
+    draw::render,
+    geometry::{max_offset, reveal_offset},
+    history::History,
+    nav::{Loading, Session, View, fit, press},
+    parse::parse,
+    status::StatusContext,
+};
+
+use super::{
+    BASE, BLUE, CTRL, GREEN, Input, NOW, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT, arrived_bob, bob_on_rows_one_and_three, bob_search, cell_at,
+    column_of, commit, draw, draw_after, draw_chords, draw_inputs, draw_loading, five_commits, highlighted_rows, last_row, line, opened, press_key,
+    row_text, searched, searching, three_commits, typed,
+};
+
+#[test]
+fn shows_one_row_per_commit_newest_first() {
+    let log = [
+        line("bbbbbbbb", "aaaaaaaa", "", "1913600", "Ann", "second"),
+        line("aaaaaaaa", "", "", "1827200", "Ann", "first"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 60, 3);
+
+    assert!(row_text(&buffer, 0).contains("second"));
+    assert!(row_text(&buffer, 1).contains("first"));
+    assert_eq!(row_text(&buffer, 2).trim(), "");
+}
+
+fn two_commits() -> String {
+    [
+        line("1234567890abcdef", "fedcba0987654321", "", "1740800", "Ann", "short subject"),
+        line("fedcba0987654321", "", "", "790400", "Bartholomew", "older"),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn aligns_graph_hash_date_author_and_message_columns() {
+    let buffer = draw(&two_commits(), 60, 2);
+
+    assert_eq!(row_text(&buffer, 0).trim_end(), "● 1234567 3d   Ann             short subject");
+    assert_eq!(row_text(&buffer, 1).trim_end(), "● fedcba0 14d  Bartholomew     older");
+}
+
+#[test]
+fn truncates_an_author_wider_than_fifteen_cells_with_an_ellipsis() {
+    let log = line("1234567890abcdef", "", "", "1913600", "Bartholomew Maximilian Fitzgerald", "subject");
+
+    let buffer = draw(&log, 60, 1);
+
+    assert_eq!(row_text(&buffer, 0).trim_end(), "● 1234567 1d   Bartholomew Ma… subject");
+}
+
+#[test]
+fn shows_the_date_on_four_cells_whatever_the_loaded_commits() {
+    let log = line("1234567890abcdef", "", "", "1999990", "Ann", "short subject");
+
+    let buffer = draw(&log, 60, 1);
+
+    assert_eq!(row_text(&buffer, 0).trim_end(), "● 1234567 now  Ann             short subject");
+}
+
+#[test]
+fn draws_head_as_a_hollow_node_and_other_commits_as_filled_nodes() {
+    let log = [
+        line("bbbbbbbb", "aaaaaaaa", "origin/main", "1913600", "Ann", "second"),
+        line("aaaaaaaa", "", "HEAD -> main, tag: v1", "1827200", "Ann", "first"),
+        line("cccccccc", "", "HEAD", "1740800", "Ann", "detached"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 3);
+
+    assert!(row_text(&buffer, 0).starts_with('●'));
+    assert!(row_text(&buffer, 1).starts_with('○'));
+    assert!(row_text(&buffer, 2).starts_with('○'));
+}
+
+#[test]
+fn aligns_columns_by_display_width_for_wide_characters() {
+    let log = [
+        line("1234567890abcdef", "", "", "1740800", "山田", "Wide"),
+        line("fedcba0987654321", "", "", "1740800", "Ann", "Narrow"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 2);
+
+    let column_of = |y: u16, symbol: &str| (0..40).find(|&x| buffer[(x, y)].symbol() == symbol);
+
+    assert_eq!(column_of(0, "W"), column_of(1, "N"));
+    assert!(column_of(0, "W").is_some());
+}
+
+#[test]
+fn truncates_the_message_first_in_a_narrow_terminal() {
+    let buffer = draw(&two_commits(), 40, 2);
+
+    assert_eq!(row_text(&buffer, 0), "● 1234567 3d   Ann             short su…");
+}
+
+#[test]
+fn ends_a_cut_subject_that_starts_with_a_variation_selector_emoji_on_an_ellipsis_within_its_column() {
+    let log = line("1234567890abcdef", "", "", "1913600", "Ann", "♻️ refactor the thing that is far too long");
+
+    let buffer = draw(&log, 40, 1);
+
+    assert_eq!(buffer[(39, 0)].symbol(), "…");
+}
+
+#[test]
+fn colours_hash_and_date_in_overlay_and_text_in_text_and_subtext() {
+    let buffer = draw(&two_commits(), 60, 2);
+
+    assert_eq!(buffer[(2, 0)].fg, Color::Rgb(0x6c, 0x70, 0x86));
+    assert_eq!(buffer[(10, 0)].fg, Color::Rgb(0x6c, 0x70, 0x86));
+    assert_eq!(buffer[(36, 0)].fg, Color::Rgb(0xcd, 0xd6, 0xf4));
+    assert_eq!(buffer[(36, 1)].bg, Color::Reset);
+}
+
+#[test]
+fn colours_author_in_subtext_apart_from_the_date() {
+    let buffer = draw(&two_commits(), 60, 2);
+
+    assert_eq!(buffer[(22, 0)].fg, Color::Rgb(0xa6, 0xad, 0xc8));
+    assert_eq!(buffer[(22, 1)].fg, Color::Rgb(0xa6, 0xad, 0xc8));
+}
+
+#[test]
+fn highlights_the_first_row_in_surface0_at_start() {
+    let buffer = draw(&five_commits(), 40, 5);
+
+    assert_eq!(highlighted_rows(&buffer), vec![0]);
+    assert_eq!(buffer[(39, 0)].bg, SURFACE0);
+    assert_eq!(buffer[(2, 0)].fg, Color::Rgb(0x6c, 0x70, 0x86));
+}
+
+#[test]
+fn bolds_the_subject_of_the_selected_row_only() {
+    let buffer = draw(&five_commits(), 40, 5);
+
+    assert!(is_bold(&buffer, 0, "commit e"));
+    assert!(!is_bold(&buffer, 1, "commit d"));
+    assert!(!is_bold(&buffer, 0, "Ann"));
+}
+
+#[test]
+fn j_moves_the_highlight_down_one_commit() {
+    let buffer = draw_after(&five_commits(), 40, 5, "jj");
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+}
+
+#[test]
+fn j_scrolls_the_view_to_keep_the_selection_visible() {
+    let buffer = draw_after(&five_commits(), 60, 3, "jjjj");
+
+    assert!(row_text(&buffer, 0).contains("commit c"));
+    assert!(row_text(&buffer, 2).contains("commit a"));
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+}
+
+#[test]
+fn j_on_the_last_commit_does_nothing() {
+    let at_last = draw_after(&five_commits(), 40, 3, "jjjj");
+    let past_last = draw_after(&five_commits(), 40, 3, "jjjjjjj");
+
+    assert_eq!(at_last, past_last);
+}
+
+#[test]
+fn k_moves_the_highlight_up_one_commit() {
+    let buffer = draw_after(&five_commits(), 40, 5, "jjjk");
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+}
+
+#[test]
+fn k_scrolls_the_view_back_up_to_keep_the_selection_visible() {
+    let buffer = draw_after(&five_commits(), 60, 3, "jjjjkkk");
+
+    assert!(row_text(&buffer, 0).contains("commit d"));
+    assert_eq!(highlighted_rows(&buffer), vec![0]);
+}
+
+#[test]
+fn k_on_the_first_commit_does_nothing() {
+    let at_first = draw_after(&five_commits(), 40, 3, "");
+    let before_first = draw_after(&five_commits(), 40, 3, "kk");
+
+    assert_eq!(at_first, before_first);
+}
+
+const NONE: KeyModifiers = KeyModifiers::NONE;
+
+fn twelve_commits() -> String {
+    ["l", "k", "j", "i", "h", "g", "f", "e", "d", "c", "b", "a"]
+        .map(|name| line(&name.repeat(8), "", "", "1913600", "Ann", &format!("commit {name}")))
+        .join("\n")
+}
+
+#[test]
+fn capital_g_highlights_the_last_commit() {
+    let buffer = draw_after(&twelve_commits(), 60, 4, "G");
+
+    assert!(row_text(&buffer, 3).contains("commit a"));
+    assert_eq!(highlighted_rows(&buffer), vec![3]);
+}
+
+#[test]
+fn g_after_capital_g_highlights_the_first_commit() {
+    let buffer = draw_after(&twelve_commits(), 60, 4, "Gg");
+
+    assert!(row_text(&buffer, 0).contains("commit l"));
+    assert_eq!(highlighted_rows(&buffer), vec![0]);
+}
+
+#[test]
+fn ctrl_d_moves_the_highlight_down_half_a_page() {
+    let buffer = draw_chords(&twelve_commits(), 60, 4, &[('d', CTRL)]);
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+    assert!(row_text(&buffer, 2).contains("commit j"));
+}
+
+#[test]
+fn ctrl_u_moves_the_highlight_up_half_a_page() {
+    let buffer = draw_chords(&twelve_commits(), 60, 4, &[('d', CTRL), ('d', CTRL), ('u', CTRL)]);
+
+    assert!(row_text(&buffer, highlighted_rows(&buffer)[0]).contains("commit j"));
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_stop_at_the_edges_of_the_list() {
+    let at_last = draw_after(&twelve_commits(), 60, 4, "G");
+    let past_last = draw_chords(&twelve_commits(), 60, 4, &[('G', NONE), ('d', CTRL), ('d', CTRL)]);
+    let at_first = draw_after(&twelve_commits(), 60, 4, "");
+    let before_first = draw_chords(&twelve_commits(), 60, 4, &[('u', CTRL)]);
+
+    assert_eq!(at_last, past_last);
+    assert_eq!(at_first, before_first);
+}
+
+#[test]
+fn g_on_the_first_commit_and_capital_g_on_the_last_do_nothing() {
+    assert_eq!(draw_after(&twelve_commits(), 60, 4, ""), draw_after(&twelve_commits(), 60, 4, "g"));
+    assert_eq!(draw_after(&twelve_commits(), 60, 4, "G"), draw_after(&twelve_commits(), 60, 4, "GG"));
+}
+
+#[test]
+fn d_and_u_without_ctrl_do_nothing() {
+    let start = draw_after(&twelve_commits(), 60, 4, "");
+
+    assert_eq!(start, draw_after(&twelve_commits(), 60, 4, "du"));
+    assert_eq!(draw_after(&twelve_commits(), 60, 4, "jjj"), draw_after(&twelve_commits(), 60, 4, "jjjdu"));
+}
+
+#[test]
+fn a_half_page_is_at_least_one_row() {
+    let buffer = draw_chords(&twelve_commits(), 60, 1, &[('d', CTRL)]);
+
+    assert!(row_text(&buffer, 0).contains("commit k"));
+}
+
+const MAUVE: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
+const PEACH: Color = Color::Rgb(0xfa, 0xb3, 0x87);
+const PINK: Color = Color::Rgb(0xf5, 0xc2, 0xe7);
+const TEAL: Color = Color::Rgb(0x94, 0xe2, 0xd5);
+const YELLOW: Color = Color::Rgb(0xf9, 0xe2, 0xaf);
+
+fn graph(buffer: &Buffer, y: u16, width: u16) -> String {
+    (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect()
+}
+
+fn branch_log() -> String {
+    [
+        line("ccccccc", "bbbbbbb", "", "1913600", "Ann", "c"),
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "b"),
+        line("sssssss", "aaaaaaa", "", "1913600", "Ann", "s"),
+        line("aaaaaaa", "", "", "1913600", "Ann", "a"),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn keeps_the_first_parent_chain_in_the_same_lane() {
+    let buffer = draw(&branch_log(), 40, 4);
+
+    assert_eq!(graph(&buffer, 0, 3), "●  ");
+    assert_eq!(graph(&buffer, 1, 3), "●  ");
+    assert_eq!(graph(&buffer, 3, 1), "●");
+}
+
+#[test]
+fn opens_a_lane_for_a_branch_and_joins_the_lane_of_its_parent() {
+    let buffer = draw(&branch_log(), 40, 4);
+
+    assert_eq!(graph(&buffer, 2, 3), "│ ●");
+    assert_eq!(graph(&buffer, 3, 3), "●─╯");
+}
+
+fn merge_log() -> String {
+    [
+        line("mmmmmmm", "bbbbbbb sssssss", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "b"),
+        line("sssssss", "aaaaaaa", "", "1913600", "Ann", "s"),
+        line("aaaaaaa", "", "", "1913600", "Ann", "a"),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn opens_a_lane_for_the_second_parent_of_a_merge() {
+    let buffer = draw(&merge_log(), 40, 4);
+
+    assert_eq!(graph(&buffer, 0, 3), "●─╮");
+    assert_eq!(graph(&buffer, 1, 3), "● │");
+    assert_eq!(graph(&buffer, 2, 3), "│ ●");
+    assert_eq!(graph(&buffer, 3, 3), "●─╯");
+}
+
+#[test]
+fn opens_a_lane_for_each_parent_after_the_first_of_an_octopus_merge() {
+    let log = [
+        line("mmmmmmm", "bbbbbbb sssssss ttttttt", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "", "", "1913600", "Ann", "b"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 2);
+
+    assert_eq!(graph(&buffer, 0, 5), "●─╮─╮");
+    assert_eq!(graph(&buffer, 1, 5), "● │ │");
+}
+
+fn tips(count: usize) -> String {
+    (0..count)
+        .map(|n| line(&format!("tip{n:04}"), "", "", "1913600", "Ann", "t"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn open_lanes_log(count: usize) -> String {
+    let parents: Vec<String> = (0..count).map(|n| format!("par{n:04}")).collect();
+
+    line("mmmmmmm", &parents.join(" "), "", "1913600", "Ann", "m")
+}
+
+#[test]
+fn colours_each_lane_in_the_mocha_cycle() {
+    let buffer = draw(&open_lanes_log(8), 120, 1);
+    let colours: Vec<Color> = (0..8).map(|column| buffer[(2 * column, 0)].fg).collect();
+
+    assert_eq!(colours, [MAUVE, BLUE, GREEN, PEACH, PINK, TEAL, YELLOW, RED]);
+}
+
+#[test]
+fn restarts_the_cycle_after_the_ninth_lane() {
+    let buffer = draw(&open_lanes_log(9), 120, 1);
+
+    assert_eq!(buffer[(16, 0)].fg, MAUVE);
+}
+
+#[test]
+fn a_lane_keeps_one_colour_along_its_whole_length() {
+    let buffer = draw(&merge_log(), 40, 4);
+
+    assert_eq!(buffer[(2, 0)].fg, BLUE);
+    assert_eq!(buffer[(2, 1)].fg, BLUE);
+    assert_eq!(buffer[(2, 2)].fg, BLUE);
+    assert_eq!(buffer[(0, 1)].fg, MAUVE);
+}
+
+#[test]
+fn a_lane_reusing_a_freed_column_takes_the_next_colour_of_the_cycle() {
+    let log = format!("{}\n{}", merge_log(), tips(1));
+
+    let buffer = draw(&log, 40, 5);
+
+    assert_eq!(buffer[(0, 4)].fg, GREEN);
+}
+
+#[test]
+fn links_commits_to_parents_given_as_full_hashes() {
+    let full = |short: &str| format!("{short}{}", "0".repeat(33));
+    let log = [
+        line(&full("1111111"), &full("2222222"), "", "1913600", "Ann", "tip"),
+        line(&full("2222222"), "", "", "1913600", "Ann", "root"),
+        line(&full("3333333"), "", "", "1913600", "Ann", "other"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 3);
+
+    assert!(row_text(&buffer, 1).starts_with("● 2222222"));
+}
+
+#[test]
+fn does_not_link_commits_sharing_their_first_seven_characters() {
+    let full = |tail: &str| format!("bbbbbbb{tail}{}", "0".repeat(32));
+    let log = [
+        line(&format!("aaaaaaa1{}", "0".repeat(32)), &full("1"), "", "1913600", "Ann", "child"),
+        line(&full("2"), "", "", "1913600", "Ann", "unrelated"),
+        line(&full("1"), "", "", "1913600", "Ann", "parent"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 3);
+
+    assert_eq!(graph(&buffer, 1, 3), "│ ●");
+    assert_eq!(graph(&buffer, 2, 3), "●  ");
+}
+
+#[test]
+fn a_new_lane_takes_the_leftmost_free_column() {
+    let log = [
+        line("xxxxxxx", "x000000", "", "1913600", "Ann", "x"),
+        line("yyyyyyy", "", "", "1913600", "Ann", "y"),
+        line("wwwwwww", "w000000", "", "1913600", "Ann", "w"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 3);
+
+    assert_eq!(graph(&buffer, 1, 3), "│ ●");
+    assert_eq!(graph(&buffer, 2, 3), "│ ●");
+}
+
+fn badge_log(refs: &str) -> String {
+    line("aaaaaaa", "", refs, "1913600", "Ann", "subject")
+}
+
+#[test]
+fn shows_the_refs_of_a_commit_as_pills_before_its_message() {
+    let log = badge_log("HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0");
+
+    let buffer = draw(&log, 80, 1);
+
+    assert_eq!(
+        row_text(&buffer, 0).trim_end(),
+        "○ aaaaaaa 1d   Ann              main   origin/main   ◆ v1.0  subject"
+    );
+}
+
+#[test]
+fn paints_a_pill_on_its_name_between_two_spaces_and_leaves_the_separator_unpainted() {
+    let log = [
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "child"),
+        badge_log("refs/heads/main, refs/remotes/origin/main"),
+    ]
+    .join("\n");
+    let buffer = draw(&log, 80, 2);
+
+    let start = column_of(&buffer, 1, " main ");
+    let backgrounds: Vec<Color> = (start..start + 6).map(|x| buffer[(x, 1)].bg).collect();
+    assert!(backgrounds.iter().all(|bg| *bg == backgrounds[0] && *bg != Color::Reset));
+    assert_eq!(buffer[(start + 6, 1)].bg, Color::Reset);
+    assert_eq!(buffer[(start + 7, 1)].bg, SURFACE1);
+    let end = column_of(&buffer, 1, "origin/main ") + 11;
+    assert_eq!(buffer[(end, 1)].bg, SURFACE1);
+    assert_eq!(buffer[(end + 1, 1)].bg, Color::Reset);
+}
+
+#[test]
+fn keeps_the_pill_background_on_the_selected_row() {
+    let log = badge_log("refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1.0");
+    let buffer = draw(&log, 80, 1);
+
+    assert_eq!(cell_at(&buffer, 0, "main").bg, MAUVE);
+    assert_eq!(cell_at(&buffer, 0, "origin/main").bg, SURFACE1);
+    assert_eq!(cell_at(&buffer, 0, "v1.0").bg, YELLOW);
+    assert_eq!(buffer[(79, 0)].bg, SURFACE0);
+}
+
+#[test]
+fn colours_a_local_branch_pill_in_the_lane_colour_of_its_commit_with_dark_text() {
+    let log = [
+        line("ccccccc", "bbbbbbb", "", "1913600", "Ann", "c"),
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "b"),
+        line("sssssss", "aaaaaaa", "refs/heads/side", "1913600", "Ann", "s"),
+        line("aaaaaaa", "", "", "1913600", "Ann", "a"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 60, 4);
+
+    let pill = cell_at(&buffer, 2, "side");
+    assert_eq!(pill.bg, BLUE);
+    assert_eq!(pill.fg, BASE);
+}
+
+#[test]
+fn colours_a_remote_branch_pill_in_surface1_with_subtext() {
+    let log = [
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "child"),
+        badge_log("refs/remotes/origin/main"),
+    ]
+    .join("\n");
+    let buffer = draw(&log, 80, 2);
+
+    let pill = cell_at(&buffer, 1, "origin/main");
+    assert_eq!(pill.bg, SURFACE1);
+    assert_eq!(pill.fg, SUBTEXT);
+}
+
+#[test]
+fn colours_a_tag_pill_in_yellow_with_dark_text_and_keeps_its_diamond() {
+    let buffer = draw(&badge_log("tag: refs/tags/v1.0"), 80, 1);
+
+    let pill = cell_at(&buffer, 0, "◆ v1.0");
+    assert_eq!(pill.bg, YELLOW);
+    assert_eq!(pill.fg, BASE);
+    assert_eq!(cell_at(&buffer, 0, "v1.0").bg, YELLOW);
+}
+
+fn is_bold(buffer: &Buffer, y: u16, text: &str) -> bool {
+    cell_at(buffer, y, text).modifier.contains(ratatui::style::Modifier::BOLD)
+}
+
+#[test]
+fn shows_the_branch_of_head_in_bold_without_a_head_pill() {
+    let buffer = draw(&badge_log("HEAD -> refs/heads/main"), 80, 1);
+
+    let row = row_text(&buffer, 0);
+    assert!(!row.contains("HEAD"));
+    assert!(row.starts_with("○ "));
+    assert!(is_bold(&buffer, 0, "main"));
+    assert_eq!(cell_at(&buffer, 0, "main").bg, MAUVE);
+    assert_eq!(cell_at(&buffer, 0, "main").fg, BASE);
+}
+
+#[test]
+fn bolds_only_the_branch_of_head_among_the_local_branches_of_its_commit() {
+    let buffer = draw(&badge_log("refs/heads/alpha, HEAD -> refs/heads/zeta, refs/heads/beta"), 80, 1);
+
+    assert_eq!(
+        row_text(&buffer, 0).trim_end(),
+        "○ aaaaaaa 1d   Ann              zeta   alpha   beta  subject"
+    );
+    assert!(is_bold(&buffer, 0, "zeta"));
+    assert!(!is_bold(&buffer, 0, "alpha"));
+    assert!(!is_bold(&buffer, 0, "beta"));
+}
+
+#[test]
+fn shows_a_detached_head_as_a_bold_light_pill_with_dark_text() {
+    let buffer = draw(&badge_log("refs/heads/zeta, HEAD"), 80, 1);
+
+    assert!(column_of(&buffer, 0, "HEAD") < column_of(&buffer, 0, "zeta"));
+    let pill = cell_at(&buffer, 0, "HEAD");
+    assert!(row_text(&buffer, 0).starts_with("○ "));
+    assert!(is_bold(&buffer, 0, "HEAD"));
+    assert_eq!(pill.bg, TEXT);
+    assert_eq!(pill.fg, BASE);
+}
+
+#[test]
+fn gives_origin_head_no_badge() {
+    let buffer = draw(&badge_log("refs/remotes/origin/HEAD"), 80, 1);
+
+    assert_eq!(row_text(&buffer, 0), format!("{:<80}", "● aaaaaaa 1d   Ann             subject"));
+}
+
+#[test]
+fn leaves_the_terminal_background_unpainted_around_pills() {
+    let log = [
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "child"),
+        badge_log("refs/heads/main, tag: refs/tags/v1.0"),
+    ]
+    .join("\n");
+    let buffer = draw(&log, 80, 2);
+
+    let first_pill = column_of(&buffer, 1, " main ");
+    let subject = column_of(&buffer, 1, "subject");
+    assert!((0..first_pill).all(|x| buffer[(x, 1)].bg == Color::Reset));
+    assert!((subject..80).all(|x| buffer[(x, 1)].bg == Color::Reset));
+}
+
+#[test]
+fn truncates_the_message_after_the_pills_in_a_narrow_terminal() {
+    let buffer = draw(&badge_log("refs/heads/main"), 43, 1);
+
+    assert_eq!(row_text(&buffer, 0), "● aaaaaaa 1d   Ann              main  subj…");
+}
+
+#[test]
+fn a_lane_passing_under_a_junction_keeps_its_vertical_line() {
+    let log = [
+        line("xxxxxxx", "aaaaaaa", "", "1913600", "Ann", "x"),
+        line("yyyyyyy", "qqqqqqq", "", "1913600", "Ann", "y"),
+        line("sssssss", "aaaaaaa", "", "1913600", "Ann", "s"),
+        line("aaaaaaa", "", "", "1913600", "Ann", "a"),
+        line("qqqqqqq", "", "", "1913600", "Ann", "q"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 5);
+
+    assert_eq!(graph(&buffer, 3, 5), "●─│─╯");
+    assert_eq!(buffer[(2, 3)].fg, BLUE);
+}
+
+#[test]
+fn a_merge_parent_takes_the_column_freed_by_a_lane_ending_on_the_same_row() {
+    let log = [
+        line("xxxxxxx", "mmmmmmm", "", "1913600", "Ann", "x"),
+        line("sssssss", "mmmmmmm", "", "1913600", "Ann", "s"),
+        line("mmmmmmm", "bbbbbbb ppppppp", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "", "", "1913600", "Ann", "b"),
+        line("ppppppp", "", "", "1913600", "Ann", "p"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 5);
+
+    assert!(row_text(&buffer, 2).starts_with("●─┤ mmmmmmm"));
+    assert_eq!(buffer[(2, 2)].fg, GREEN);
+    assert_eq!(graph(&buffer, 3, 3), "● │");
+}
+
+#[test]
+fn orders_pills_head_then_local_then_remote_then_tags_keeping_git_order_within_a_kind() {
+    let log = badge_log("tag: refs/tags/v1, refs/remotes/origin/feature/a, refs/heads/zeta, refs/heads/feature/a, HEAD -> refs/heads/main");
+
+    let buffer = draw(&log, 100, 1);
+
+    assert_eq!(
+        row_text(&buffer, 0).trim_end(),
+        "○ aaaaaaa 1d   Ann              main   zeta   feature/a   origin/feature/a   ◆ v1  subject"
+    );
+}
+
+#[test]
+fn colours_each_junction_segment_like_the_corner_that_ends_it() {
+    let log = [
+        line("mmmmmmm", "bbbbbbb sssssss ttttttt", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "", "", "1913600", "Ann", "b"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 2);
+
+    assert_eq!(graph(&buffer, 0, 5), "●─╮─╮");
+    let colours: Vec<Color> = (1..5).map(|x| buffer[(x, 0)].fg).collect();
+    assert_eq!(colours, [BLUE, BLUE, GREEN, GREEN]);
+}
+
+#[test]
+fn draws_a_junction_across_four_lanes_without_a_gap() {
+    let log = [
+        line("mmmmmmm", "bbbbbbb sssssss ttttttt uuuuuuu", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "", "", "1913600", "Ann", "b"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 2);
+
+    assert_eq!(graph(&buffer, 0, 7), "●─╮─╮─╮");
+}
+
+#[test]
+fn opens_a_lane_left_of_the_node_with_an_opening_corner_facing_right() {
+    let log = [
+        line("xxxxxxx", "ppppppp", "", "1913600", "Ann", "x"),
+        line("yyyyyyy", "mmmmmmm", "", "1913600", "Ann", "y"),
+        line("ppppppp", "", "", "1913600", "Ann", "p"),
+        line("mmmmmmm", "bbbbbbb sssssss", "", "1913600", "Ann", "m"),
+        line("bbbbbbb", "", "", "1913600", "Ann", "b"),
+        line("sssssss", "", "", "1913600", "Ann", "s"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 6);
+
+    assert_eq!(graph(&buffer, 3, 3), "╭─●");
+}
+
+fn many_branches_log(count: usize) -> String {
+    let tips = (0..count).map(|n| line(&format!("{n:07x}"), "ba5e000", "", "1913600", "Ann", &format!("branch {n}")));
+
+    tips.chain([line("ba5e000", "", "", "1913600", "Ann", "base")])
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn limits_the_graph_column_to_a_quarter_of_the_terminal_so_the_text_stays_visible() {
+    let buffer = draw(&many_branches_log(60), 80, 61);
+
+    assert_eq!(row_text(&buffer, 59).chars().skip(21).take(7).collect::<String>(), "000003b");
+    assert!(row_text(&buffer, 59).contains("branch 59"));
+    assert!(row_text(&buffer, 60).contains("base"));
+}
+
+#[test]
+fn shows_a_graph_that_fits_in_a_quarter_of_the_terminal_in_full() {
+    let buffer = draw(&open_lanes_log(7), 52, 1);
+
+    assert_eq!(graph(&buffer, 0, 13), "●─╮─╮─╮─╮─╮─╮");
+}
+
+fn scrolled_graph(keys: &str, y: u16) -> String {
+    graph(&draw_after(&many_branches_log(6), 24, 7, keys), y, 6)
+}
+
+#[test]
+fn l_shifts_the_graph_window_one_lane_to_the_right() {
+    assert_eq!(scrolled_graph("", 4), "│ │ │ ");
+    assert_eq!(scrolled_graph("l", 4), "│ │ │ ");
+    assert_eq!(scrolled_graph("ll", 4), "│ │ ● ");
+    assert_eq!(scrolled_graph("lll", 4), "│ ●   ");
+}
+
+#[test]
+fn h_shifts_the_graph_window_one_lane_to_the_left() {
+    assert_eq!(scrolled_graph("llh", 5), scrolled_graph("l", 5));
+    assert_eq!(scrolled_graph("lllh", 5), scrolled_graph("ll", 5));
+}
+
+#[test]
+fn h_at_the_left_edge_and_l_at_the_right_edge_do_nothing() {
+    assert_eq!(scrolled_graph("hhh", 5), scrolled_graph("", 5));
+    assert_eq!(scrolled_graph("llllll", 5), scrolled_graph("lll", 5));
+    assert_eq!(scrolled_graph("llllllhh", 5), scrolled_graph("l", 5));
+}
+
+#[test]
+fn the_graph_window_is_shifted_by_the_same_amount_on_every_row() {
+    assert_eq!(scrolled_graph("lll", 3), "●     ");
+    assert_eq!(scrolled_graph("lll", 4), "│ ●   ");
+    assert_eq!(scrolled_graph("lll", 5), "│ │ ● ");
+    assert_eq!(scrolled_graph("lll", 6), "╯─╯─╯ ");
+}
+
+fn dimmed_cells(buffer: &Buffer, y: u16, width: u16) -> Vec<u16> {
+    (0..width).filter(|&x| buffer[(x, y)].fg == SURFACE1).collect()
+}
+
+#[test]
+fn dims_the_two_edge_cells_on_the_side_of_hidden_lanes() {
+    let log = many_branches_log(6);
+
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, ""), 4, 6), [4, 5]);
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "l"), 4, 6), [0, 1, 4, 5]);
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "lll"), 4, 6), [0, 1]);
+}
+
+#[test]
+fn keeps_the_glyphs_of_the_dimmed_cells_and_shows_no_ellipsis_in_the_graph() {
+    let log = many_branches_log(6);
+
+    assert_eq!(graph(&draw_after(&log, 24, 7, ""), 4, 6), "│ │ │ ");
+    assert_eq!(graph(&draw_after(&log, 24, 7, "l"), 4, 6), "│ │ │ ");
+    assert_eq!(graph(&draw_after(&log, 24, 7, "lll"), 4, 6), "│ ●   ");
+}
+
+#[test]
+fn dims_the_edge_cells_on_every_row_whatever_their_lane_colour() {
+    let buffer = draw_after(&many_branches_log(6), 24, 7, "l");
+
+    for y in 0..7 {
+        assert_eq!(dimmed_cells(&buffer, y, 6), [0, 1, 4, 5]);
+    }
+}
+
+#[test]
+fn dims_no_edge_when_the_graph_window_is_under_five_cells() {
+    let buffer = draw_after(&many_branches_log(6), 16, 7, "l");
+
+    assert_eq!(dimmed_cells(&buffer, 4, 4), Vec::<u16>::new());
+}
+
+#[test]
+fn dims_no_edge_when_the_graph_fits_in_the_window() {
+    let buffer = draw(&open_lanes_log(3), 40, 1);
+
+    assert_eq!(dimmed_cells(&buffer, 0, 5), Vec::<u16>::new());
+}
+
+#[test]
+fn the_dimmed_cells_of_the_selected_row_differ_from_its_background() {
+    let buffer = draw_after(&many_branches_log(6), 24, 7, "l");
+
+    assert_eq!(dimmed_cells(&buffer, 0, 6), [0, 1, 4, 5]);
+    for x in [0, 1, 4, 5] {
+        assert_ne!(buffer[(x, 0)].fg, buffer[(x, 0)].bg);
+    }
+}
+
+#[test]
+fn h_and_l_keep_the_selection_and_j_and_k_bring_the_node_back() {
+    let log = many_branches_log(6);
+
+    assert_eq!(highlighted_rows(&draw_after(&log, 24, 7, "jjlh")), vec![2]);
+    assert_eq!(draw_after(&log, 24, 7, "lljj"), draw_after(&log, 24, 7, "jj"));
+    assert_eq!(draw_after(&log, 24, 7, "lljk"), draw_after(&log, 24, 7, ""));
+}
+
+fn parent_hash(n: usize, count: usize, last_parent: &str) -> String {
+    if n + 1 == count {
+        return last_parent.to_string();
+    }
+
+    format!("{:07x}", n + 1)
+}
+
+fn long_lane_log(mains: usize) -> String {
+    let sides = [
+        line("5100000", "r00t001", "", "1913600", "Ann", "side one"),
+        line("5200000", "r00t002", "", "1913600", "Ann", "side two"),
+    ];
+    let chain = (0..mains).map(|n| {
+        line(
+            &format!("{n:07x}"),
+            &parent_hash(n, mains, "r00t001"),
+            "",
+            "1913600",
+            "Ann",
+            &format!("main {n}"),
+        )
+    });
+
+    sides
+        .into_iter()
+        .chain(chain)
+        .chain([
+            line("r00t001", "r00t002", "", "1913600", "Ann", "root one"),
+            line("r00t002", "", "", "1913600", "Ann", "root two"),
+        ])
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn keeps_two_lanes_open_from_the_first_row_to_the_last_across_the_resume_points() {
+    let log = long_lane_log(1_100);
+
+    for selected in [1_023, 1_024, 1_025] {
+        let buffer = draw_after(&log, 60, 1, &"j".repeat(selected));
+
+        assert_eq!(graph(&buffer, 0, 5), "│ │ ●", "selected {selected}");
+        assert_eq!((buffer[(0, 0)].fg, buffer[(2, 0)].fg, buffer[(4, 0)].fg), (MAUVE, BLUE, GREEN));
+    }
+}
+
+#[test]
+fn draws_a_junction_across_a_free_column() {
+    let log = [
+        line("aaaaaaa", "ppppppp", "", "1913600", "Ann", "a"),
+        line("bbbbbbb", "qqqqqqq", "", "1913600", "Ann", "b"),
+        line("ccccccc", "ppppppp", "", "1913600", "Ann", "c"),
+        line("qqqqqqq", "", "", "1913600", "Ann", "q"),
+        line("ppppppp", "", "", "1913600", "Ann", "p"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 60, 5);
+
+    assert_eq!(graph(&buffer, 4, 5), "●───╯");
+}
+
+#[test]
+fn leaves_a_free_column_left_of_a_junction_blank() {
+    let log = [
+        line("aaaaaaa", "xxxxxxx", "", "1913600", "Ann", "a"),
+        line("bbbbbbb", "yyyyyyy", "", "1913600", "Ann", "b"),
+        line("ccccccc", "yyyyyyy", "", "1913600", "Ann", "c"),
+        line("xxxxxxx", "", "", "1913600", "Ann", "x"),
+        line("yyyyyyy", "", "", "1913600", "Ann", "y"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 60, 5);
+
+    assert_eq!(graph(&buffer, 4, 5), "  ●─╯");
+}
+
+#[test]
+fn dims_the_last_two_cells_when_two_cells_are_hidden() {
+    let buffer = draw(&open_lanes_log(7), 44, 1);
+
+    assert_eq!(graph(&buffer, 0, 11), "●─╮─╮─╮─╮─╮");
+    assert_eq!(dimmed_cells(&buffer, 0, 11), [9, 10]);
+}
+
+#[test]
+fn leaves_the_cells_past_the_graph_unpainted_at_the_right_edge() {
+    let buffer = draw_after(&many_branches_log(6), 24, 7, "lll");
+
+    assert_eq!(buffer[(5, 4)].fg, Color::Reset);
+}
+
+#[test]
+fn draws_a_history_of_three_thousand_commits_from_its_last_row() {
+    let log = (0..3_000)
+        .map(|n| {
+            line(
+                &format!("{n:07x}"),
+                &parent_hash(n, 3_000, ""),
+                "",
+                "1913600",
+                "Ann",
+                &format!("commit {n}"),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let buffer = draw_after(&log, 60, 50, "G");
+
+    assert_eq!(graph(&buffer, 49, 1), "●");
+    assert!(row_text(&buffer, 49).contains("commit 2999"));
+    assert!(row_text(&buffer, 0).contains("commit 2950"));
+}
+
+#[test]
+fn keeps_the_list_height_while_reading_and_once_done() {
+    let reading = draw_loading(&three_commits(), 60, 3, "", &Loading::Reading);
+    let done = draw_loading(&three_commits(), 60, 3, "", &Loading::Done);
+
+    assert!(row_text(&reading, 2).contains("first"));
+    assert!(row_text(&done, 2).contains("first"));
+}
+
+fn selected_row(buffer: &Buffer) -> Option<u16> {
+    (0..buffer.area.height).find(|&y| buffer[(0, y)].bg == SURFACE0)
+}
+
+#[test]
+fn keeps_the_selection_on_the_same_commit_when_more_commits_arrive() {
+    let log = three_commits();
+    let mut history = History::default();
+    let mut commits = parse(&log).into_iter();
+    history.push(commits.next().unwrap());
+    history.push(commits.next().unwrap());
+    let mut terminal = Terminal::new(TestBackend::new(60, 5)).unwrap();
+    let view = fit(press(View::default(), 'j', KeyModifiers::NONE, history.len(), 2), history.len(), 5, 0);
+    let session = Session { view, ..Session::default() };
+    terminal
+        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &StatusContext::default(), NOW))
+        .unwrap();
+    let before = selected_row(terminal.backend().buffer());
+
+    history.push(commits.next().unwrap());
+    let session = Session {
+        view: fit(view, history.len(), 5, 0),
+        ..Session::default()
+    };
+    terminal
+        .draw(|frame| render(frame, &history, &session, &Loading::Reading, &StatusContext::default(), NOW))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+
+    assert_eq!(before, Some(1));
+    assert_eq!(selected_row(buffer), before);
+    assert!(row_text(buffer, 1).contains("second"));
+}
+
+fn node_cell(buffer: &Buffer, y: u16) -> Option<u16> {
+    (0..6).find(|&x| matches!(buffer[(x, y)].symbol(), "●" | "○"))
+}
+
+fn assert_node_shown(buffer: &Buffer) {
+    let y = selected_row(buffer).unwrap();
+    let node = node_cell(buffer, y).unwrap_or_else(|| panic!("no node on the selected row {y}"));
+
+    assert!(!dimmed_cells(buffer, y, 6).contains(&node), "node at {node} is in a dimmed edge");
+}
+
+#[test]
+fn shows_the_node_of_the_selected_commit_after_each_j() {
+    let log = many_branches_log(6);
+
+    for presses in 0..=5 {
+        assert_node_shown(&draw_after(&log, 24, 7, &"j".repeat(presses)));
+    }
+}
+
+#[test]
+fn shows_the_node_of_the_selected_commit_after_g_and_big_jumps() {
+    let log = many_branches_log(6);
+    let down = [('d', KeyModifiers::CONTROL)];
+    let up = [('u', KeyModifiers::CONTROL)];
+
+    assert_node_shown(&draw_chords(&log, 24, 7, &down));
+    assert_node_shown(&draw_chords(&log, 24, 7, &[down[0], down[0]]));
+    assert_node_shown(&draw_chords(&log, 24, 7, &[down[0], down[0], up[0]]));
+    assert_node_shown(&draw_after(&log, 24, 7, "G"));
+    assert_node_shown(&draw_after(&log, 24, 7, "Gg"));
+    assert_node_shown(&draw_after(&log, 24, 7, "jjjjjg"));
+}
+
+#[test]
+fn leaves_the_window_where_it_is_when_the_node_is_already_visible() {
+    let log = many_branches_log(6);
+
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "j"), 1, 6), [4, 5]);
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jjjjjk"), 4, 6), [0, 1]);
+}
+
+#[test]
+fn shifts_the_window_by_the_least_amount_towards_the_node_on_either_side() {
+    let log = many_branches_log(6);
+
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jj"), 2, 6), [0, 1, 4, 5]);
+    assert_eq!(graph(&draw_after(&log, 24, 7, "jj"), 2, 6), "│ ●   ");
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jjjjjkk"), 3, 6), [0, 1, 4, 5]);
+    assert_eq!(graph(&draw_after(&log, 24, 7, "jjjjjkk"), 3, 6), "│ ●   ");
+}
+
+#[test]
+fn keeps_the_edge_on_the_side_of_hidden_lanes_after_a_follow() {
+    let log = many_branches_log(6);
+
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jjjjj"), 5, 6), [0, 1]);
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jjjjjg"), 0, 6), [4, 5]);
+}
+
+#[test]
+fn changes_nothing_on_a_graph_that_fits_in_the_window() {
+    let log = many_branches_log(3);
+
+    assert_eq!(dimmed_cells(&draw_after(&log, 40, 4, "jjj"), 2, 5), Vec::<u16>::new());
+    assert_eq!(graph(&draw_after(&log, 40, 4, "jj"), 2, 5), "│ │ ●");
+}
+
+fn edge(dimmed: bool) -> usize {
+    if dimmed {
+        return 2;
+    }
+
+    0
+}
+
+fn is_revealed(offset: usize, cell: usize, graph_width: usize, window: usize) -> bool {
+    let start = offset * 2;
+    let left_edge = edge(window >= 5 && offset > 0);
+    let right_edge = edge(window >= 5 && start + window < graph_width);
+
+    cell >= start + left_edge && cell + right_edge < start + window
+}
+
+#[test]
+fn reveal_offset_is_the_closest_offset_that_shows_the_node_whatever_the_geometry() {
+    for max_lanes in 1..=12 {
+        for terminal_width in 0..=60 {
+            let graph_width = 2 * max_lanes - 1;
+            let window = graph_width.min(terminal_width / 4);
+            let max = max_offset(max_lanes, terminal_width);
+
+            for node_column in 0..max_lanes {
+                let cell = 2 * node_column;
+                let revealable: Vec<usize> = (0..=max).filter(|&o| is_revealed(o, cell, graph_width, window)).collect();
+                if revealable.is_empty() {
+                    continue;
+                }
+
+                for offset in 0..=max + 2 {
+                    let closest = revealable.iter().copied().min_by_key(|&o| o.abs_diff(offset)).unwrap();
+                    let got = reveal_offset(offset, node_column, max_lanes, terminal_width);
+
+                    assert_eq!(
+                        got.abs_diff(offset),
+                        closest.abs_diff(offset),
+                        "{max_lanes} {terminal_width} {node_column} {offset}"
+                    );
+                    assert!(revealable.contains(&got), "{max_lanes} {terminal_width} {node_column} {offset}: {got}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn h_and_l_can_scroll_the_window_until_the_selected_node_is_hidden() {
+    let log = many_branches_log(6);
+
+    assert_eq!(node_cell(&draw_after(&log, 24, 7, "jj"), 2), Some(2));
+    assert_eq!(node_cell(&draw_after(&log, 24, 7, "jjll"), 2), None);
+    assert_eq!(dimmed_cells(&draw_after(&log, 24, 7, "jjll"), 2, 6), [0, 1]);
+}
+
+#[test]
+fn the_window_stays_where_h_and_l_left_it_while_the_selection_does_not_change() {
+    let log = many_branches_log(6);
+
+    assert_eq!(draw_after(&log, 24, 7, "jjllh"), draw_after(&log, 24, 7, "jjl"));
+    assert_eq!(draw_after(&log, 24, 7, "jjllhl"), draw_after(&log, 24, 7, "jjll"));
+}
+
+#[test]
+fn the_next_change_of_selection_brings_the_node_back_after_h_or_l() {
+    let log = many_branches_log(6);
+
+    assert_node_shown(&draw_after(&log, 24, 7, "jjllj"));
+    assert_node_shown(&draw_after(&log, 24, 7, "jjllk"));
+    assert_node_shown(&draw_after(&log, 24, 7, "lG"));
+}
+
+#[test]
+fn a_move_that_keeps_the_selection_leaves_the_window_where_it_is() {
+    let log = many_branches_log(6);
+
+    assert_eq!(draw_after(&log, 24, 7, "llg"), draw_after(&log, 24, 7, "ll"));
+    assert_eq!(draw_after(&log, 24, 7, "Gllj"), draw_after(&log, 24, 7, "Gll"));
+}
+
+#[test]
+fn escape_and_backspace_leave_the_view_as_it_was() {
+    let inputs = [press_key(KeyCode::Char('j')), press_key(KeyCode::Esc), press_key(KeyCode::Backspace)];
+
+    let buffer = draw_inputs(&five_commits(), 40, 5, &inputs);
+
+    assert_eq!(buffer, draw_after(&five_commits(), 40, 5, "j"));
+}
+
+#[test]
+fn a_batch_of_commits_pushed_between_two_keys_joins_the_history() {
+    let batch = line("9999999", "", "", "1913600", "Ann", "pushed");
+    let inputs = [press_key(KeyCode::Char('G')), Input::Commits(batch), press_key(KeyCode::Char('G'))];
+
+    let buffer = draw_inputs(&five_commits(), 60, 5, &inputs);
+
+    assert!(last_row(&buffer).ends_with("6/6 "));
+    assert!(row_text(&buffer, 4).contains("pushed"));
+}
+
+#[test]
+fn a_search_moves_the_selection_to_a_commit_containing_the_query() {
+    let buffer = searched(&five_commits(), 5, "commit c");
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+}
+
+#[test]
+fn a_match_is_found_in_the_author_the_short_hash_or_a_ref_name() {
+    let log = [
+        commit("1111111", "", "Ann", "first"),
+        commit("2222222", "", "Bob", "second"),
+        commit("3333333", "", "Cat", "third"),
+        commit("4444444", "refs/remotes/origin/topic", "Dan", "fourth"),
+    ]
+    .join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 4, "Bob")), vec![1]);
+    assert_eq!(highlighted_rows(&searched(&log, 4, "333")), vec![2]);
+    assert_eq!(highlighted_rows(&searched(&log, 4, "topic")), vec![3]);
+}
+
+#[test]
+fn the_query_is_compared_field_by_field() {
+    let log = [commit("1111111", "", "Ann", "xyz"), commit("2222222", "", "Bob", "other")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "Annxyz")), vec![0]);
+    assert_eq!(highlighted_rows(&searched(&log, 2, "Ann xyz")), vec![0]);
+    assert_eq!(highlighted_rows(&searched(&log, 2, "Bobother")), vec![0]);
+}
+
+#[test]
+fn a_commit_with_the_query_several_times_is_a_single_match() {
+    let log = [
+        commit("1111111", "", "Ann", "start"),
+        commit("2222222", "", "Bob", "aa aa aa"),
+        commit("3333333", "", "Cat", "other"),
+        commit("4444444", "", "Dan", "aa"),
+    ]
+    .join("\n");
+    let twice = [searching("aa"), searching("aa")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 4, &searching("aa"))), vec![1]);
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 4, &twice)), vec![3]);
+}
+
+#[test]
+fn a_pasted_hash_longer_than_seven_characters_matches_the_commit_it_starts_with() {
+    let log = [
+        commit("1234567890abcdef", "", "Ann", "first"),
+        commit("fedcba0987654321", "", "Bob", "second"),
+    ]
+    .join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "fedcba0987")), vec![1]);
+    assert_eq!(highlighted_rows(&searched(&log, 2, "ffffffffff")), vec![0]);
+}
+
+#[test]
+fn the_query_is_a_literal_text() {
+    let log = [
+        commit("1111111", "", "Ann", "start"),
+        commit("2222222", "", "Bob", "axb"),
+        commit("3333333", "", "Cat", "a.b (c)"),
+    ]
+    .join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 3, "a.b")), vec![2]);
+    assert_eq!(highlighted_rows(&searched(&log, 3, "(c")), vec![2]);
+}
+
+#[test]
+fn a_tab_in_a_subject_is_drawn_as_a_space() {
+    let log = commit("1111111", "", "Ann", "a\tb");
+
+    let buffer = draw(&log, 60, 1);
+
+    assert!(row_text(&buffer, 0).contains("a b"));
+}
+
+#[test]
+fn a_right_to_left_override_in_a_subject_is_drawn_as_its_code_point() {
+    let log = commit("1111111", "", "Ann", "a\u{202e}b");
+
+    let buffer = draw(&log, 80, 1);
+
+    assert!(row_text(&buffer, 0).contains("a<U+202E>b"));
+}
+
+#[test]
+fn a_right_to_left_override_in_an_author_is_drawn_as_its_code_point() {
+    let log = commit("1111111", "", "A\u{202e}nn", "subject");
+
+    let buffer = draw(&log, 80, 1);
+
+    assert!(row_text(&buffer, 0).contains("A<U+202E>nn"));
+}
+
+#[test]
+fn a_search_finds_a_subject_with_a_tab_as_it_is_displayed() {
+    let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "a\tb")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "a b")), vec![1]);
+}
+
+#[test]
+fn a_lowercase_query_ignores_the_case() {
+    let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "Fix typo")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "fix")), vec![1]);
+}
+
+#[test]
+fn a_lowercase_query_finds_a_capitalised_non_ascii_field() {
+    let log = [commit("1111111", "", "Ann", "start"), commit("2222222", "", "Bob", "Été")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "été")), vec![1]);
+}
+
+#[test]
+fn a_query_with_a_capital_respects_the_case() {
+    let log = [
+        commit("1111111", "", "Ann", "start"),
+        commit("2222222", "", "Bob", "fix bug"),
+        commit("3333333", "", "Cat", "Fix typo"),
+    ]
+    .join("\n");
+    let from_last = [typed("jj"), searching("Fix")].concat();
+
+    assert_eq!(highlighted_rows(&searched(&log, 3, "Fix")), vec![2]);
+    assert_eq!(highlighted_rows(&searched(&log, 3, "FIX")), vec![0]);
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 3, &from_last)), vec![2]);
+}
+
+#[test]
+fn the_case_rule_applies_to_the_hash() {
+    let log = [commit("1111111", "", "Ann", "start"), commit("e15d444", "", "Bob", "second")].join("\n");
+
+    assert_eq!(highlighted_rows(&searched(&log, 2, "e15d444")), vec![1]);
+    assert_eq!(highlighted_rows(&searched(&log, 2, "E15D444")), vec![0]);
+}
+
+#[test]
+fn the_selection_does_not_move_while_typing() {
+    let buffer = draw_inputs(&five_commits(), 60, 5, &typed("/commit c"));
+
+    assert_eq!(highlighted_rows(&buffer), vec![0]);
+}
+
+#[test]
+fn a_search_goes_to_the_first_match_strictly_after_the_selection_and_wraps_to_the_top() {
+    let after_third = [typed("jj"), searching("commit")].concat();
+    let from_last = [typed("G"), searching("commit")].concat();
+    let alone = [typed("jj"), searching("commit c")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&five_commits(), 60, 5, &after_third)), vec![3]);
+    assert_eq!(highlighted_rows(&draw_inputs(&five_commits(), 60, 5, &from_last)), vec![0]);
+    assert_eq!(highlighted_rows(&draw_inputs(&five_commits(), 60, 5, &alone)), vec![2]);
+}
+
+#[test]
+fn a_search_without_match_leaves_the_selection_in_place() {
+    let inputs = [typed("jj"), searching("nothing like it")].concat();
+
+    let buffer = draw_inputs(&five_commits(), 60, 5, &inputs);
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+    assert_eq!(last_row(&buffer), format!("/nothing like it  no match{}3/5 ", " ".repeat(30)));
+}
+
+#[test]
+fn the_list_scrolls_just_enough_to_show_the_match() {
+    let buffer = searched(&five_commits(), 3, "commit a");
+
+    assert!(row_text(&buffer, 0).contains("commit c"));
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+}
+
+#[test]
+fn the_graph_window_follows_the_node_of_the_match() {
+    let log = many_branches_log(6);
+
+    assert_node_shown(&draw_inputs(&log, 24, 7, &searching("branch 5")));
+}
+
+#[test]
+fn backspace_corrects_the_query_before_enter() {
+    let inputs = [
+        typed("/commit x"),
+        vec![press_key(KeyCode::Backspace)],
+        typed("c"),
+        vec![press_key(KeyCode::Enter)],
+    ]
+    .concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&five_commits(), 60, 5, &inputs)), vec![2]);
+}
+
+#[test]
+fn an_abandoned_input_leaves_the_previous_search_intact() {
+    let abandoned = [searching("commit d"), typed("/commit e"), vec![press_key(KeyCode::Esc)]].concat();
+    let again = [abandoned.clone(), searching("commit")].concat();
+
+    let buffer = draw_inputs(&five_commits(), 60, 5, &abandoned);
+
+    assert_eq!(highlighted_rows(&buffer), vec![1]);
+    assert_eq!(buffer, draw_inputs(&five_commits(), 60, 5, &searching("commit d")));
+    assert_eq!(highlighted_rows(&draw_inputs(&five_commits(), 60, 5, &again)), vec![2]);
+}
+
+#[test]
+fn opening_the_input_keeps_the_list_height_and_the_half_page() {
+    let log = twelve_commits();
+    let list = |buffer: &Buffer| (0..12).map(|y| row_text(buffer, y)).collect::<Vec<_>>();
+    let half_page = [
+        searching("nothing like it"),
+        vec![Input::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL))],
+    ]
+    .concat();
+
+    assert_eq!(list(&draw_inputs(&log, 60, 12, &[])), list(&draw_inputs(&log, 60, 12, &typed("/"))));
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 12, &half_page)), vec![6]);
+}
+
+fn selected_after(log: &str, keys: &str) -> Vec<u16> {
+    let inputs = [searching("Bob"), typed(keys)].concat();
+
+    highlighted_rows(&draw_inputs(log, 60, 5, &inputs))
+}
+
+#[test]
+fn n_selects_the_next_match_down() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "n"), vec![3]);
+}
+
+#[test]
+fn n_after_the_last_match_goes_to_the_first() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "nn"), vec![1]);
+}
+
+#[test]
+fn n_starts_from_the_selection_after_j_or_k_moved_away_from_a_match() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "jn"), vec![3]);
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "jjn"), vec![1]);
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "kn"), vec![1]);
+}
+
+#[test]
+fn n_with_a_single_match_stays_on_it_or_returns_to_it() {
+    let log = bob_on_rows_one_and_three();
+    let inputs = [searching("commit d"), typed("n")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &inputs)), vec![1]);
+
+    let away = [searching("commit d"), typed("jjn")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &away)), vec![1]);
+}
+
+#[test]
+fn n_does_nothing_without_a_search_or_without_a_match() {
+    let log = bob_on_rows_one_and_three();
+
+    assert_eq!(draw_after(&log, 60, 5, "jn"), draw_after(&log, 60, 5, "j"));
+
+    let inputs = [searching("nothing like it"), typed("jn")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &inputs)), vec![1]);
+}
+
+#[test]
+fn control_n_and_control_capital_n_do_not_move_between_matches() {
+    let control = |character| Input::Key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL));
+    let inputs = [searching("Bob"), vec![control('n'), control('N')]].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&bob_on_rows_one_and_three(), 60, 5, &inputs)), vec![1]);
+}
+
+#[test]
+fn n_scrolls_the_list_just_enough_to_show_the_match() {
+    let inputs = [searching("Bob"), typed("n")].concat();
+
+    let buffer = draw_inputs(&bob_on_rows_one_and_three(), 60, 2, &inputs);
+
+    assert!(row_text(&buffer, 0).contains("commit c"));
+    assert_eq!(highlighted_rows(&buffer), vec![1]);
+}
+
+#[test]
+fn the_graph_window_follows_the_node_of_the_match_reached_by_n() {
+    let log = many_branches_log(6);
+    let inputs = [searching("branch"), typed("ll"), typed("n")].concat();
+
+    assert_node_shown(&draw_inputs(&log, 24, 7, &inputs));
+}
+
+#[test]
+fn n_walks_the_matches_of_the_previous_search_after_an_abandoned_input() {
+    let inputs = [searching("Bob"), typed("/zzz"), vec![press_key(KeyCode::Esc)], typed("n")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&bob_on_rows_one_and_three(), 60, 5, &inputs)), vec![3]);
+}
+
+#[test]
+fn capital_n_selects_the_previous_match_up() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "nN"), vec![1]);
+}
+
+#[test]
+fn capital_n_before_the_first_match_goes_to_the_last() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "N"), vec![3]);
+}
+
+#[test]
+fn capital_n_starts_from_the_selection_after_j_or_k_moved_away_from_a_match() {
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "jN"), vec![1]);
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "jjN"), vec![1]);
+    assert_eq!(selected_after(&bob_on_rows_one_and_three(), "kN"), vec![3]);
+}
+
+#[test]
+fn capital_n_with_a_single_match_stays_on_it_or_returns_to_it() {
+    let log = bob_on_rows_one_and_three();
+    let inputs = [searching("commit d"), typed("N")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &inputs)), vec![1]);
+
+    let away = [searching("commit d"), typed("jjN")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &away)), vec![1]);
+}
+
+#[test]
+fn capital_n_does_nothing_without_a_search_or_without_a_match() {
+    let log = bob_on_rows_one_and_three();
+
+    assert_eq!(draw_after(&log, 60, 5, "jN"), draw_after(&log, 60, 5, "j"));
+
+    let inputs = [searching("nothing like it"), typed("jN")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 5, &inputs)), vec![1]);
+}
+
+#[test]
+fn capital_n_scrolls_the_list_just_enough_to_show_the_match() {
+    let inputs = [searching("Bob"), typed("N")].concat();
+
+    let buffer = draw_inputs(&bob_on_rows_one_and_three(), 60, 2, &inputs);
+
+    assert!(row_text(&buffer, 0).contains("commit c"));
+    assert_eq!(highlighted_rows(&buffer), vec![1]);
+}
+
+#[test]
+fn the_graph_window_follows_the_node_of_the_match_reached_by_capital_n() {
+    let log = many_branches_log(6);
+    let inputs = [searching("branch"), typed("ll"), typed("N")].concat();
+
+    assert_node_shown(&draw_inputs(&log, 24, 7, &inputs));
+}
+
+#[test]
+fn capital_n_walks_the_matches_of_the_previous_search_after_an_abandoned_input() {
+    let inputs = [searching("Bob"), typed("/zzz"), vec![press_key(KeyCode::Esc)], typed("N")].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&bob_on_rows_one_and_three(), 60, 5, &inputs)), vec![3]);
+}
+
+#[test]
+fn a_search_keeps_the_list_height() {
+    let log = twelve_commits();
+    let list = |buffer: &Buffer| (0..12).map(|y| row_text(buffer, y)).collect::<Vec<_>>();
+    let before = draw_inputs(&log, 60, 12, &[]);
+
+    let after = draw_inputs(&log, 60, 12, &searching("commit"));
+
+    assert_eq!(after.area.height, before.area.height);
+    assert_eq!(list(&before)[11], list(&after)[11]);
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_keep_the_same_half_page_during_a_search() {
+    let log = twelve_commits();
+    let ctrl = |key| Input::Key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+    let down = [searching("commit"), vec![ctrl('d')]].concat();
+    let back = [down.clone(), vec![ctrl('u')]].concat();
+
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 12, &down)), vec![7]);
+    assert_eq!(highlighted_rows(&draw_inputs(&log, 60, 12, &back)), vec![1]);
+}
+
+#[test]
+fn n_and_capital_n_do_nothing_after_escape_cleared_the_search() {
+    let log = bob_on_rows_one_and_three();
+    let cleared = [bob_search(), vec![press_key(KeyCode::Esc)]].concat();
+
+    let after = |keys: &str| draw_inputs(&log, 40, 5, &[cleared.clone(), typed(keys)].concat());
+
+    assert_eq!(after("n"), after(""));
+    assert_eq!(after("N"), after(""));
+}
+
+fn marked_text(buffer: &Buffer, y: u16) -> String {
+    (0..buffer.area.width)
+        .filter(|&x| buffer[(x, y)].bg == YELLOW && buffer[(x, y)].fg == BASE)
+        .map(|x| buffer[(x, y)].symbol().to_string())
+        .collect()
+}
+
+fn underlined_text(buffer: &Buffer, y: u16) -> String {
+    (0..buffer.area.width)
+        .filter(|&x| buffer[(x, y)].modifier.contains(Modifier::UNDERLINED | Modifier::BOLD))
+        .map(|x| buffer[(x, y)].symbol().to_string())
+        .collect()
+}
+
+fn marked_rows(buffer: &Buffer) -> Vec<(u16, String)> {
+    (0..buffer.area.height - 1)
+        .map(|y| (y, marked_text(buffer, y)))
+        .filter(|(_, text)| !text.is_empty())
+        .collect()
+}
+
+fn parser_log() -> String {
+    [
+        commit("aaaaaaa1111", "", "Ann", "fix the parser"),
+        commit("bbbbbbb2222", "", "Bob Marley", "add a test"),
+        commit("ccccccc3333", "", "Cat", "tidy the code"),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn a_search_marks_the_matching_word_of_the_subject_in_dark_text_on_yellow() {
+    let buffer = searched(&parser_log(), 3, "parser");
+
+    assert_eq!(marked_rows(&buffer), vec![(0, "parser".to_string())]);
+}
+
+#[test]
+fn a_search_marks_the_matching_part_of_the_author() {
+    let buffer = searched(&parser_log(), 3, "marl");
+
+    assert_eq!(marked_rows(&buffer), vec![(1, "Marl".to_string())]);
+}
+
+#[test]
+fn a_search_marks_the_matching_part_of_the_short_hash() {
+    let buffer = searched(&parser_log(), 3, "bbbb");
+
+    assert_eq!(marked_rows(&buffer), vec![(1, "bbbb".to_string())]);
+}
+
+#[test]
+fn the_marked_text_keeps_dark_on_yellow_on_the_selected_row() {
+    let buffer = searched(&parser_log(), 3, "parser");
+
+    assert_eq!(highlighted_rows(&buffer), vec![0]);
+    assert_eq!(marked_text(&buffer, 0), "parser");
+}
+
+#[test]
+fn the_marked_text_follows_the_case_rule_of_the_query() {
+    let log = commit("aaaaaaa", "", "Ann", "bob and Bob");
+
+    assert_eq!(marked_text(&searched(&log, 1, "bob"), 0), "bob");
+    assert_eq!(marked_text(&searched(&log, 1, "Bob"), 0), "Bob");
+}
+
+#[test]
+fn a_pasted_hash_longer_than_the_short_hash_marks_the_whole_short_hash() {
+    let buffer = searched(&parser_log(), 3, "bbbbbbb2222");
+
+    assert_eq!(marked_rows(&buffer), vec![(1, "bbbbbbb".to_string())]);
+}
+
+#[test]
+fn a_match_in_the_cut_part_of_the_subject_or_the_author_marks_nothing() {
+    let log = commit("aaaaaaa", "", "Alexandria Longname", "a long subject that ends with needle");
+
+    assert_eq!(marked_rows(&draw_inputs(&log, 40, 1, &searching("needle"))), Vec::<(u16, String)>::new());
+    assert_eq!(marked_rows(&draw_inputs(&log, 60, 1, &searching("name"))), Vec::<(u16, String)>::new());
+}
+
+#[test]
+fn a_search_marks_the_matching_part_of_a_badge_with_bold_and_underline_keeping_its_colours() {
+    let log = commit("aaaaaaa", "HEAD -> main, tag: v1.0", "Ann", "first");
+    let buffer = searched(&log, 1, "ain");
+    let x = (0..buffer.area.width)
+        .find(|&x| buffer[(x, 0)].modifier.contains(Modifier::UNDERLINED))
+        .unwrap();
+
+    assert_eq!(underlined_text(&buffer, 0), "ain");
+    assert_ne!(buffer[(x, 0)].bg, YELLOW);
+    assert_eq!(buffer[(x, 0)].fg, BASE);
+    assert_eq!(underlined_text(&searched(&log, 1, "v1"), 0), "v1");
+}
+
+#[test]
+fn the_previous_marks_stay_during_a_new_input_and_after_escape_abandons_it() {
+    let during = [searching("parser"), typed("/mar")].concat();
+    let abandoned = [during.clone(), vec![press_key(KeyCode::Esc)]].concat();
+
+    assert_eq!(marked_rows(&draw_inputs(&parser_log(), 60, 3, &during)), vec![(0, "parser".to_string())]);
+    assert_eq!(
+        marked_rows(&draw_inputs(&parser_log(), 60, 3, &abandoned)),
+        vec![(0, "parser".to_string())]
+    );
+}
+
+#[test]
+fn escape_outside_the_input_clears_the_marks() {
+    let inputs = [searching("parser"), vec![press_key(KeyCode::Esc)]].concat();
+
+    assert_eq!(marked_rows(&draw_inputs(&parser_log(), 60, 3, &inputs)), Vec::<(u16, String)>::new());
+}
+
+#[test]
+fn n_reaches_a_match_that_arrived_after_enter_and_it_is_highlighted() {
+    let log = [commit("1111111", "", "Ann", "first"), commit("2222222", "", "Cat", "second")].join("\n");
+    let inputs = [searching("Bob"), vec![Input::Commits(arrived_bob())], typed("n")].concat();
+
+    let buffer = draw_inputs(&log, 60, 3, &inputs);
+
+    assert_eq!(highlighted_rows(&buffer), vec![2]);
+    assert!(last_row(&buffer).starts_with("/Bob  1/1"));
+    assert_eq!(marked_text(&buffer, 2), "Bob");
+}
+
+#[test]
+fn rows_already_scanned_keep_their_matches_when_a_batch_arrives() {
+    let log = [commit("1111111", "", "Ann", "first"), commit("2222222", "", "Bob", "second")].join("\n");
+    let inputs = [searching("Bob"), vec![Input::Commits(arrived_bob())]].concat();
+
+    let buffer = draw_inputs(&log, 60, 3, &inputs);
+
+    assert_eq!(highlighted_rows(&buffer), vec![1]);
+    assert!(last_row(&buffer).starts_with("/Bob  1/2"));
+}
+
+#[test]
+fn capital_j_with_the_panel_open_moves_the_selection_and_the_list_window_as_j_does_closed() {
+    let panel = draw_inputs(&five_commits(), 100, 3, &[opened(""), typed("JJJ")].concat());
+    let closed = draw_after(&five_commits(), 100, 3, "jjj");
+
+    assert_eq!(highlighted_rows(&panel), highlighted_rows(&closed));
+    assert_eq!(row_text(&panel, 0)[..40], row_text(&closed, 0)[..40]);
+}
+
+#[test]
+fn keeps_the_lane_of_a_commit_whose_parent_is_not_in_the_log_open_to_the_last_row() {
+    let log = [
+        line("bbbbbbb", "aaaaaaa", "", "1913600", "Ann", "b"),
+        line("ccccccc", "ddddddd", "", "1913600", "Ann", "c"),
+    ]
+    .join("\n");
+
+    let buffer = draw(&log, 40, 4);
+
+    assert_eq!(graph(&buffer, 1, 3), "│ ●");
+}
