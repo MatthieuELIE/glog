@@ -428,7 +428,12 @@ mod tests {
     }
 
     fn finished_child() -> Mutex<Child> {
-        let mut child = Command::new("git").arg("--version").stdout(Stdio::null()).spawn().unwrap();
+        let mut child = Command::new("git")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
         child.wait().unwrap();
 
         Mutex::new(child)
