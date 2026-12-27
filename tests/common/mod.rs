@@ -27,13 +27,14 @@ impl TempDir {
     }
 
     pub fn git(&self, args: &[&str]) {
-        let status = isolated_git(&self.0).args(args).status().unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        self.git_output(args);
     }
 
     pub fn git_output(&self, args: &[&str]) -> String {
         let output = isolated_git(&self.0).args(args).output().unwrap();
-        assert!(output.status.success(), "git {args:?} failed");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "git {args:?} failed: {stdout}{stderr}");
 
         String::from_utf8(output.stdout).unwrap()
     }
