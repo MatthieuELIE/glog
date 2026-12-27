@@ -64,7 +64,7 @@ fn drain_show(show: Option<Reader<Shown>>, session: Session) -> (Session, Option
             Err(TryRecvError::Disconnected) => Shown::Failed("git stopped unexpectedly".to_string()),
         };
 
-        if !matches!(event, Shown::Lines(_)) {
+        if !matches!(event, Shown::Lines(_) | Shown::Truncated(_)) {
             show = None;
         }
 

@@ -2,7 +2,7 @@ mod common;
 
 use common::TempDir;
 use glog::{
-    panel::{Banner, Change, FileCount, Kind, Panel, Shown, receive},
+    panel::{Banner, Change, FileCount, Kind, Panel, Row, Shown, receive, rows},
     read::start_show,
 };
 use std::{
@@ -278,10 +278,32 @@ fn stops_at_ten_thousand_lines_and_says_the_diff_is_truncated() {
 
     let events = shown(dir.path(), &head_hash(&dir));
 
-    let lines = shown_lines(&events);
-    assert_eq!(lines.len(), 10_001);
-    assert_eq!(lines.last().unwrap(), "diff truncated at 10,000 lines");
-    assert!(matches!(events.last(), Some(Shown::Done)));
+    assert_eq!(shown_lines(&events).len(), 10_000);
+    assert!(matches!(&events[events.len() - 2..], [Shown::Truncated(notice), Shown::Done] if notice == "diff truncated at 10,000 lines"));
+}
+
+#[test]
+fn a_commit_of_more_files_than_the_limit_has_a_partial_count() {
+    let dir = TempDir::new();
+    dir.git(&["init", "-q", "-b", "main"]);
+    for number in 0..10_050 {
+        fs::write(dir.path().join(number.to_string()), b"x\n").unwrap();
+    }
+    dir.git(&["add", "."]);
+    dir.git(&["commit", "-q", "-m", "subject"]);
+
+    let panel = panel_of_head(&dir);
+
+    assert!(matches!(rows(&panel, 80).next(), Some(Row::PartialCount(9998))));
+}
+
+#[test]
+fn a_commit_whose_diff_alone_is_truncated_keeps_its_total() {
+    let dir = repository_of_lines(10_050);
+
+    let panel = panel_of_head(&dir);
+
+    assert!(rows(&panel, 80).any(|row| matches!(row, Row::Total(files) if files.len() == 1)));
 }
 
 #[test]
@@ -290,10 +312,10 @@ fn does_not_truncate_a_diff_of_exactly_ten_thousand_lines() {
     let overhead = shown_lines(&shown(one.path(), &head_hash(&one))).len() - 1;
     let dir = repository_of_lines(10_000 - overhead);
 
-    let lines = shown_lines(&shown(dir.path(), &head_hash(&dir)));
+    let events = shown(dir.path(), &head_hash(&dir));
 
-    assert_eq!(lines.len(), 10_000);
-    assert_ne!(lines.last().unwrap(), "diff truncated at 10,000 lines");
+    assert_eq!(shown_lines(&events).len(), 10_000);
+    assert!(!events.iter().any(|event| matches!(event, Shown::Truncated(_))));
 }
 
 #[test]

@@ -337,6 +337,14 @@ fn panel_with(lines: &[&str]) -> Buffer {
     draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(lines)]].concat())
 }
 
+const NOTICE: &str = "diff truncated at 10,000 lines";
+
+fn truncated_panel_with(lines: &[&str]) -> Buffer {
+    let truncated = Input::Show(Shown::Truncated(NOTICE.to_string()));
+
+    draw_inputs(&header_log(), 100, 16, &[opened("j"), vec![show(lines), truncated, show_done()]].concat())
+}
+
 #[test]
 fn the_diff_goes_under_the_header_body_first_then_the_files_then_the_patch() {
     let buffer = panel_with(&[
@@ -519,14 +527,7 @@ fn the_combined_diff_of_a_merge_colours_a_line_added_in_either_column() {
 
 #[test]
 fn the_lines_that_are_not_code_have_no_background() {
-    let buffer = panel_with(&[
-        "\0",
-        "diff --git a/f b/f",
-        "@@ -1 +1 @@",
-        "+new",
-        "\\ No newline at end of file",
-        "diff truncated at 10,000 lines",
-    ]);
+    let buffer = truncated_panel_with(&["\0", "diff --git a/f b/f", "@@ -1 +1 @@", "+new", "\\ No newline at end of file"]);
 
     assert!(is_filled(&buffer, 8, MANTLE));
     assert!(is_filled(&buffer, 9, MANTLE));
@@ -601,7 +602,7 @@ fn in_a_combined_diff_only_the_lines_of_the_result_have_a_number() {
 
 #[test]
 fn the_lines_that_are_not_code_have_no_number_and_shift_none() {
-    let buffer = panel_with(&[
+    let buffer = truncated_panel_with(&[
         "\0",
         "diff --git a/f b/f",
         "@@ -1 +1,2 @@",
@@ -609,7 +610,6 @@ fn the_lines_that_are_not_code_have_no_number_and_shift_none() {
         "\\ No newline at end of file",
         "+new",
         "",
-        "diff truncated at 10,000 lines",
     ]);
 
     assert_eq!(
@@ -1253,6 +1253,47 @@ fn the_file_list_opens_with_the_number_of_files_and_the_totals() {
     assert_eq!(text_from(&one, 4, 42), "1 file  -4");
     assert_eq!(colour_of(&two, 4, "+"), GREEN);
     assert_eq!(colour_of(&two, 4, "-"), RED);
+}
+
+#[test]
+fn a_file_list_cut_by_the_truncation_opens_with_a_partial_count_and_no_total() {
+    let buffer = truncated_panel_with(&["\0", "", "22\t15\ta.rs", "35\t30\tb.rs"]);
+
+    assert_eq!(
+        rows_from(&buffer, 4, 7),
+        ["2+ files", "  a.rs  +22 -15", "  b.rs  +35 -30", &format!("    {NOTICE}")]
+    );
+    assert_eq!(colour_of(&buffer, 4, "2+"), OVERLAY_COLOR);
+}
+
+#[test]
+fn a_file_list_read_to_the_blank_line_after_it_keeps_its_total_when_the_diff_is_truncated() {
+    let notice = format!("    {NOTICE}");
+    let list = ["\0", "", "22\t15\ta.rs", "35\t30\tb.rs", ""];
+
+    let after_the_list = truncated_panel_with(&list);
+    let in_the_diff = truncated_panel_with(&[&list[..], &["diff --git a/a.rs b/a.rs"]].concat());
+
+    assert_eq!(
+        rows_from(&after_the_list, 4, 7),
+        ["2 files  +57 -45", "  a.rs  +22 -15", "  b.rs  +35 -30", &notice]
+    );
+    assert_eq!(text_from(&in_the_diff, 4, 42), "2 files  +57 -45");
+    assert_eq!(text_from(&in_the_diff, 9, 42), notice);
+}
+
+#[test]
+fn a_line_of_the_message_or_of_a_file_that_reads_like_the_notice_leaves_the_total_of_the_file_list() {
+    let buffer = panel_with(&[NOTICE, "\0", "", &format!("22\t15\t{NOTICE}")]);
+
+    assert_eq!(rows_from(&buffer, 4, 7), [NOTICE, "", "1 file  +22 -15", &format!("  {NOTICE}  +22 -15")]);
+}
+
+#[test]
+fn a_message_cut_by_the_truncation_has_no_file_list() {
+    let buffer = truncated_panel_with(&["body", "1\t2\tfake"]);
+
+    assert_eq!(rows_from(&buffer, 4, 7), ["body", "1   2   fake", &format!("    {NOTICE}"), ""]);
 }
 
 #[test]
