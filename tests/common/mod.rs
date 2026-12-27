@@ -5,7 +5,7 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     sync::atomic::{AtomicU32, Ordering},
 };
 
@@ -31,13 +31,36 @@ impl TempDir {
     }
 
     pub fn git_output(&self, args: &[&str]) -> String {
-        let output = isolated_git(&self.0).args(args).output().unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "git {args:?} failed: {stdout}{stderr}");
-
-        String::from_utf8(output.stdout).unwrap()
+        stdout_of(args, isolated_git(&self.0).args(args).output().unwrap())
     }
+
+    /// Feeds `input` to git's stdin and returns its stdout.
+    pub fn git_output_with_input(&self, args: &[&str], input: &str) -> String {
+        let mut child = isolated_git(&self.0)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let written = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let output = child.wait_with_output().unwrap();
+
+        // Checked before `written`: when git exits early, its stderr says more than the broken pipe.
+        let stdout = stdout_of(args, output);
+        written.unwrap();
+
+        stdout
+    }
+}
+
+fn stdout_of(args: &[&str], output: Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?} failed: {stdout}{stderr}");
+
+    String::from_utf8(output.stdout).unwrap()
 }
 
 pub const INHERITED_GIT_VARIABLES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
@@ -58,17 +81,10 @@ pub fn signed_commit(dir: &TempDir) -> String {
     let raw = dir.git_output(&["cat-file", "commit", "HEAD"]);
     let signature = "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n";
     let signed = raw.replacen("\n\n", signature, 1);
-    let hashed = isolated_git(dir.path())
-        .args(["hash-object", "-t", "commit", "-w", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .and_then(|mut child| {
-            child.stdin.as_mut().unwrap().write_all(signed.as_bytes())?;
-            child.wait_with_output()
-        })
-        .unwrap();
-    let hash = String::from_utf8(hashed.stdout).unwrap().trim().to_string();
+    let hash = dir
+        .git_output_with_input(&["hash-object", "-t", "commit", "-w", "--stdin"], &signed)
+        .trim()
+        .to_string();
     dir.git(&["update-ref", "refs/heads/main", &hash]);
 
     hash

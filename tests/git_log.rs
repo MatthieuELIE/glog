@@ -124,17 +124,7 @@ fn commit_repository_of(count: usize) -> TempDir {
 }
 
 fn fast_import(dir: &TempDir, stream: &str) {
-    let status = common::isolated_git(dir.path())
-        .args(["fast-import", "--quiet"])
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .and_then(|mut child| {
-            use std::io::Write;
-            child.stdin.take().unwrap().write_all(stream.as_bytes())?;
-            child.wait()
-        })
-        .unwrap();
-    assert!(status.success());
+    dir.git_output_with_input(&["fast-import", "--quiet"], stream);
 }
 
 fn rev_parse(dir: &TempDir, rev: &str) -> String {
