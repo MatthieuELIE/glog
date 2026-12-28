@@ -42,6 +42,17 @@ class Play(unittest.TestCase):
         self.assertEqual(timings, [("j", 1.0), ("n", None)])
         self.assertEqual(key_latency.call_args_list, [mock.call(0, b"j", 1), mock.call(0, b"n", 1)])
 
+    def test_play_pauses_after_each_key(self):
+        keys = [("j", b"j"), ("k", b"k")]
+
+        with (
+            mock.patch.object(session, "key_latency", return_value=0.001),
+            mock.patch.object(session.time, "sleep") as sleep,
+        ):
+            session.play(0, keys, 1, 0.005)
+
+        self.assertEqual(sleep.call_args_list, [mock.call(0.005), mock.call(0.005)])
+
 
 class Memory(unittest.TestCase):
     def test_memory_is_the_peak_of_the_process_not_its_current_size(self):

@@ -73,8 +73,11 @@ def key_latency(master, key, timeout):
     return time.monotonic() - start
 
 
-def play(master, keys, timeout):
-    """Time every (name, bytes) key: (name, milliseconds) pairs, the last one None when a key got no frame."""
+def play(master, keys, timeout, pause=0):
+    """Time every (name, bytes) key: (name, milliseconds) pairs, the last one None when a key got no frame.
+
+    `pause` is the wait after each answered key, in seconds.
+    """
     timings = []
     for name, key in keys:
         latency = key_latency(master, key, timeout)
@@ -82,6 +85,7 @@ def play(master, keys, timeout):
             return timings + [(name, None)]
 
         timings.append((name, latency * 1000))
+        time.sleep(pause)
 
     return timings
 

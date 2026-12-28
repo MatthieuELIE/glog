@@ -81,11 +81,15 @@ fn is_split_name(file: &FileCount, path: &str) -> bool {
 
 /// Whether one of the files is the one named `path`, read as a rename for its ` => `.
 pub fn splits(files: &[FileCount], path: &str) -> bool {
-    files.iter().any(|file| is_split_name(file, path))
+    path.contains(" => ") && files.iter().any(|file| is_split_name(file, path))
 }
 
 /// The files with the one named `path` made whole again, when its ` => ` had it read as a rename.
 pub fn rejoin(files: Vec<FileCount>, path: &str) -> Vec<FileCount> {
+    if !splits(&files, path) {
+        return files;
+    }
+
     files
         .into_iter()
         .map(|file| {

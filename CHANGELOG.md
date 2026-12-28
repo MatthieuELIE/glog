@@ -3,6 +3,12 @@
 Notable changes to `glog`, most recent first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- With the detail panel open, keys stay fast while a commit of several thousand files loads: the slowest one took up to 45 ms on 5,000 changes of permissions, and now takes under 16 ms.
+
 ## [0.3.0] - 2026-12-28
 
 ### Changed

@@ -56,6 +56,10 @@ def panel_over_budget(timings):
     return keys_over_budget("panel", timings, panel_key_budget)
 
 
+def loading_over_budget(timings):
+    return keys_over_budget("loading", timings, panel_key_budget)
+
+
 def dead_keys(measure):
     failures = []
     if measure.timed_out:
@@ -68,6 +72,10 @@ def dead_keys(measure):
     for name, ms in measure.panel:
         if ms is None:
             failures.append(no_frame(f"panel key {name}", KEY_TIMEOUT))
+
+    for name, ms in measure.loading:
+        if ms is None:
+            failures.append(no_frame(f"loading key {name}", KEY_TIMEOUT))
 
     return failures
 
@@ -89,8 +97,9 @@ def over_budget(measure):
 
     slow_searches = search_over_budget(answered(measure.searches))
     slow_panel = panel_over_budget(answered(measure.panel))
+    slow_loading = loading_over_budget(answered(measure.loading))
 
-    return failures + slow_searches + slow_panel
+    return failures + slow_searches + slow_panel + slow_loading
 
 
 def failures_of(measure, check):
