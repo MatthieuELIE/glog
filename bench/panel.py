@@ -2,6 +2,8 @@
 import session
 
 MOVES = 20
+LOADING_MOVES = 40
+LOADING_PAUSE = 0.005
 
 
 def script():
@@ -13,3 +15,8 @@ def script():
     keys.append(("Enter", session.ENTER))
 
     return keys
+
+
+def loading_script():
+    """The keys pressed from the opening of a panel, while it loads: `Enter`, then a run of `j`."""
+    return [("Enter", session.ENTER)] + [("j", b"j")] * LOADING_MOVES

@@ -1522,6 +1522,13 @@ fn a_name_holding_an_arrow_keeps_its_counters_and_is_not_read_as_a_rename() {
 }
 
 #[test]
+fn a_rename_to_a_name_holding_an_arrow_leaves_the_file_list_as_it_is() {
+    let buffer = panel_with(&["\0", "", "1\t0\tz => x => y", "", "diff --git a/z b/x => y"]);
+
+    assert_eq!(text_from(&buffer, 5, 42), "  z → x => y  +1");
+}
+
+#[test]
 fn a_path_too_long_for_a_banner_is_cut_at_its_start() {
     let long = format!("{}/draw/tests.rs", "deep".repeat(20));
     let header = format!("diff --git a/{long} b/{long}");

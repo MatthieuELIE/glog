@@ -1,9 +1,9 @@
-"""Measure the release glog binary in a pseudo-terminal on a synthetic repository."""
+"""Measure the release glog binary in a pseudo-terminal on synthetic repositories."""
 import argparse
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import budget
@@ -29,6 +29,7 @@ class Measure:
     memory_mb: float
     searches: list[tuple[str, float | None]]
     panel: list[tuple[str, float | None]]
+    loading: list[tuple[str, float | None]] = field(default_factory=list)
 
 
 def key_after_jump(master, end):
@@ -63,6 +64,11 @@ def time_moves(master, end):
     return press_keys(master, key)
 
 
+def wait_first_frame(master):
+    if not session.wait_frame(master, START_TIMEOUT):
+        sys.exit(f"glog drew no frame within {START_TIMEOUT} s")
+
+
 def wait_loaded(process, master, start):
     while session.has_git_child(process):
         if time.monotonic() - start > START_TIMEOUT:
@@ -85,9 +91,7 @@ def measure(repo, end):
     start = time.monotonic()
     process, master = session.start(BINARY, repo, COLUMNS, ROWS)
     try:
-        if not session.wait_frame(master, START_TIMEOUT):
-            sys.exit(f"glog drew no frame within {START_TIMEOUT} s")
-
+        wait_first_frame(master)
         first_frame_ms = (time.monotonic() - start) * 1000
         wait_loaded(process, master, start)
         loaded_ms = (time.monotonic() - start) * 1000
@@ -104,6 +108,20 @@ def measure(repo, end):
         session.stop(process, master)
 
     return Measure(first_frame_ms, loaded_ms, latencies_ms, timed_out, memory_mb, searches, panel_timings)
+
+
+def time_loading_panel(repo):
+    """Time the keys pressed while the panel loads the last commit of `repo`, in a session of its own."""
+    start = time.monotonic()
+    process, master = session.start(BINARY, repo, COLUMNS, ROWS)
+    try:
+        wait_first_frame(master)
+        wait_loaded(process, master, start)
+        session.drain(master, 0.3)
+
+        return session.play(master, panel.loading_script(), budget.KEY_TIMEOUT, panel.LOADING_PAUSE)
+    finally:
+        session.stop(process, master)
 
 
 def arguments():
@@ -128,6 +146,9 @@ def main():
     # cargo links the binary anew on every build, and macOS takes 200 ms to check a new file on its first run.
     subprocess.run([BINARY, "--version"], check=True, stdout=subprocess.DEVNULL)
     result = measure(repo, args.end)
+    if not args.end:
+        result = replace(result, loading=time_loading_panel(repos.ensure_modes()))
+
     print("\n".join(report.report(result)))
 
     failures = budget.failures_of(result, args.check)

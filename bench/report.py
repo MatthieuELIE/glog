@@ -15,12 +15,15 @@ def latency_line(measure):
 
 
 def report(measure):
-    return [
+    lines = [
         f"first frame   {measure.first_frame_ms:.1f} ms",
         f"loading done  {measure.loaded_ms:.1f} ms",
         latency_line(measure),
         f"memory        {measure.memory_mb:.0f} MB",
-    ] + search_lines(measure.searches) + panel_lines(measure.panel)
+    ]
+    panels = panel_lines("panel keys   ", measure.panel) + panel_lines("loading keys ", measure.loading)
+
+    return lines + search_lines(measure.searches) + panels
 
 
 def search_lines(timings):
@@ -37,14 +40,14 @@ def search_lines(timings):
     return lines
 
 
-def panel_lines(timings):
+def panel_lines(label, timings):
     if not timings:
         return []
 
     timed = [(name, ms) for name, ms in timings if ms is not None]
     slowest = max((ms for name, ms in timed), default=0)
-    lines = [f"panel keys    slowest {slowest:.1f} ms over {len(timed)} keys"]
+    lines = [f"{label} slowest {slowest:.1f} ms over {len(timed)} keys"]
     if timings[-1][1] is None:
-        lines.append(f"panel keys    > {budget.KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
+        lines.append(f"{label} > {budget.KEY_TIMEOUT * 1000} ms on {timings[-1][0]}")
 
     return lines

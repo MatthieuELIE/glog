@@ -13,6 +13,13 @@ class PanelScript(unittest.TestCase):
         self.assertEqual(names[1:-1], ["j"] * panel.MOVES + ["J"] * panel.MOVES + ["K"] * panel.MOVES)
 
 
+class LoadingScript(unittest.TestCase):
+    def test_the_panel_opens_with_enter_then_moves_with_j(self):
+        names = [name for name, _ in panel.loading_script()]
+
+        self.assertEqual(names, ["Enter"] + ["j"] * panel.LOADING_MOVES)
+
+
 class PanelBudget(unittest.TestCase):
     def test_every_key_including_enter_has_a_16_ms_budget_and_the_failure_names_the_key(self):
         self.assertEqual(budget.panel_over_budget([("Enter", 15.0), ("J", 15.9)]), [])

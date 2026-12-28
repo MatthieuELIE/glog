@@ -39,5 +39,22 @@ class Ensure(unittest.TestCase):
             repos.ensure("smoke")
 
 
+class EnsureModes(unittest.TestCase):
+    def test_the_last_commit_only_changes_the_mode_of_every_file(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+
+        with mock.patch.object(repos, "ROOT", root):
+            path = repos.ensure_modes()
+
+        shown = subprocess.run(
+            ["git", "show", "--format=", "--summary", "--numstat", "main"], cwd=path, capture_output=True, text=True
+        )
+        lines = shown.stdout.splitlines()
+        self.assertEqual(len(lines), 2 * repos.MODE_CHANGES)
+        self.assertEqual(sum(" mode change 100644 => 100755 " in line for line in lines), repos.MODE_CHANGES)
+        self.assertEqual(sum(line.startswith("0\t0\t") for line in lines), repos.MODE_CHANGES)
+
+
 if __name__ == "__main__":
     unittest.main()
